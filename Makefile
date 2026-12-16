@@ -92,7 +92,8 @@ lint: ## tflint com o ruleset do Google
 	done
 
 scan: ## Trivy no código próprio (Terraform e manifests)
-	trivy config --exit-code 1 --severity MEDIUM,HIGH,CRITICAL --skip-version-check --ignorefile .trivyignore.yaml .
+	trivy config --exit-code 1 --severity MEDIUM,HIGH,CRITICAL --skip-version-check --ignorefile .trivyignore.yaml \
+	  --skip-dirs "**/.helm" --skip-dirs "**/.terraform" .
 
 # --- Segredos -----------------------------------------------------------------------------------
 
