@@ -2,7 +2,7 @@
 
 Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana, Loki, Tempo e Uptime Kuma.
 
-> **Status: em construção.** A Etapa 1 (Terraform) está escrita e validada offline (`validate`, `tflint`, Trivy). **Nada foi aplicado no GCP ainda.** O que não foi executado fica marcado como tal.
+> **Status: em construção.** A Etapa 1 (Terraform) foi **aplicada no GCP** em 16/12/2026: cluster GKE 1.36.6 com 3 nós spot e Argo CD v3.6.6 no ar. As próximas etapas ainda não foram executadas. O que não foi executado fica marcado como tal.
 
 ## Problema
 
@@ -85,7 +85,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 
 ## Etapas
 
-- [x] Etapa 1: Terraform em camadas (bootstrap, infra, platform), validado offline (guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md))
+- [x] Etapa 1: Terraform em camadas (bootstrap, infra, platform), aplicado no GCP (guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md))
 - [ ] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets, Kyverno)
 - [ ] Etapa 3: Pretix, CloudNativePG com backup no GCS e Valkey
 - [ ] Etapa 4: observabilidade (métricas, logs, traces, Uptime Kuma, alertas no Telegram e por e-mail)
@@ -114,12 +114,12 @@ make scan       # Trivy no código próprio; exceções justificadas em .trivyig
 
 ## Status do que foi feito
 
-| Peça                  | Status                                                                                             |
-|-----------------------|----------------------------------------------------------------------------------------------------|
-| `terraform/bootstrap` | validado; **não aplicado**                                                                         |
-| `terraform/infra`     | validado, tflint e Trivy limpos (3 exceções justificadas em `.trivyignore.yaml`); **não aplicado** |
-| `terraform/platform`  | validado; **não aplicado**                                                                         |
-| `gitops/`             | **não criado** (Etapa 2)                                                                           |
+| Peça                  | Status                                                                                          |
+|-----------------------|-------------------------------------------------------------------------------------------------|
+| `terraform/bootstrap` | aplicado: bucket do state, APIs, orçamento e chave do Sealed Secrets                            |
+| `terraform/infra`     | aplicado: VPC, NAT, IP `35.232.211.2`, cluster `igreja` (1.36.6), 3 nós spot e bucket de backup |
+| `terraform/platform`  | aplicado: Argo CD v3.6.6 e Application `root` (fica `Unknown` até existir `gitops/apps`)        |
+| `gitops/`             | **não criado** (Etapa 2)                                                                        |
 
 ## Experimentos
 

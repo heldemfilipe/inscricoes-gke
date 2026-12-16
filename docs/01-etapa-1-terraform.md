@@ -153,7 +153,7 @@ O cluster, em blocos:
 | `maintenance_policy`                    | Manutenção às 03:00 de Brasília                                                                    |
 | `node_config` + `ignore_changes`        | O pool temporário também usa a conta própria, e não a padrão. Depois o Terraform ignora esse bloco |
 
-O `validate` avisa que `remove_default_node_pool` está obsoleto nas versões mais novas do GKE. Mantive porque funciona em qualquer versão. Depois do primeiro `make up`, conferimos a versão e simplificamos, se der.
+O `validate` avisa que `remove_default_node_pool` está obsoleto a partir do GKE 1.36.4. Mantive porque funciona em qualquer versão. O cluster subiu na 1.36.6, então a simplificação é possível; fica para uma limpeza futura.
 
 O node pool **`spot`**:
 
@@ -247,8 +247,14 @@ A URL do Argo CD e o comando para ver a senha inicial do `admin`.
 
 **É esperado** que a Application `root` fique com erro até a Etapa 2 entrar na `main`: ela aponta para `gitops/apps`, que ainda não existe.
 
-## Pontos que só o apply real confirma
+## O que o primeiro apply real mostrou
 
-- Se a conexão pelo endpoint DNS funciona sem certificado de CA no provider.
-- Se a versão do GKE no canal REGULAR permite remover o `remove_default_node_pool`.
-- Se o trial tem cota de vCPU suficiente para 3 nós (mais 1 no autoscaling).
+| Ponto                                  | Resultado                                                                                                                              |
+|----------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| Conexão pelo endpoint DNS, sem CA      | Funciona: Terraform e kubectl falam com o cluster só com o token do gcloud                                                             |
+| Versão do GKE no canal REGULAR         | 1.36.6: o `remove_default_node_pool` pode ser removido numa limpeza futura                                                             |
+| Cota de vCPU do trial                  | Suficiente para os 3 nós `e2-standard-2`                                                                                               |
+| Erro 1: `Identity Pool does not exist` | As permissões do bucket rodaram antes do cluster existir. Correção: referenciar o `workload_pool` do cluster, o que cria a dependência |
+| Erro 2: `no cached repo found` no Helm | O provider lia o Helm global da máquina, com cache apagado. Correção: repositórios e cache próprios em `terraform/platform/.helm/`     |
+
+Os dois erros viraram commits `fix(...)` próprios. Num `make up` do zero eles não acontecem mais.
