@@ -1,0 +1,25 @@
+# Achados do Trivy aceitos de propósito. Cada um tem o motivo; o resto do scan precisa passar limpo.
+misconfigurations:
+  - id: GCP-0076
+    paths:
+      - "**/network.tf"
+    statement: >-
+      Flow logs da subnet desligados: são cobrados por volume e não entram na stack open source.
+      O tráfego entre pods é limitado por NetworkPolicy (Dataplane V2). Em produção seriam ligados
+      com amostragem baixa.
+
+  - id: GCP-0078
+    paths:
+      - "**/backup.tf"
+    statement: >-
+      Bucket de backup sem versionamento: o Barman grava cada WAL e cada base backup como objeto
+      novo e nunca sobrescreve. A retenção fica na lifecycle rule. O bucket do state tem versionamento.
+
+  - id: GCP-0077
+    paths:
+      - "**/backup.tf"
+      - "**/bootstrap/main.tf"
+    statement: >-
+      Sem "usage logs" nos buckets: exigiriam um terceiro bucket só para logs. As mudanças de
+      permissão e de configuração já ficam nos Cloud Audit Logs (Admin Activity, sempre ligados).
+      Em produção também seriam ligados os Data Access logs do GCS.

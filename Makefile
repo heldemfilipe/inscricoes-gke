@@ -1,0 +1,101 @@
+SHELL := bash
+.ONESHELL:
+.SHELLFLAGS := -eu -o pipefail -c
+
+# Configuração local (fora do Git). Modelo: config.mk.example
+-include config.mk
+
+STATE_BUCKET := $(PROJECT_ID)-tfstate
+TF_INIT       = terraform init -input=false -reconfigure -backend-config="bucket=$(STATE_BUCKET)"
+LAYERS       := bootstrap infra platform
+
+export TF_VAR_project_id         = $(PROJECT_ID)
+export TF_VAR_region             = $(REGION)
+export TF_VAR_zone               = $(ZONE)
+export TF_VAR_billing_account_id = $(BILLING_ACCOUNT)
+export TF_VAR_budget_amount      = $(BUDGET_AMOUNT)
+export TF_VAR_state_bucket       = $(STATE_BUCKET)
+export TF_VAR_domain             = $(DOMAIN)
+export TF_VAR_repo_url           = $(REPO_URL)
+
+.PHONY: help check-config gcp-login state-bucket bootstrap infra platform up creds down \
+        validate lint scan seal-cert ip
+
+help: ## Lista os alvos
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+
+check-config:
+	@test -n "$(PROJECT_ID)" || { echo "Crie o config.mk a partir do config.mk.example"; exit 1; }
+
+# --- Preparação (uma vez) -----------------------------------------------------------------------
+
+gcp-login: ## Login no gcloud e nas Application Default Credentials (usadas pelo Terraform)
+	gcloud auth login
+	gcloud auth application-default login
+	gcloud config set project $(PROJECT_ID)
+	gcloud auth application-default set-quota-project $(PROJECT_ID)
+
+state-bucket: check-config ## Cria o bucket do state (depois o bootstrap o adota com import)
+	if gcloud storage buckets describe gs://$(STATE_BUCKET) >/dev/null 2>&1; then
+	  echo "Bucket gs://$(STATE_BUCKET) já existe"
+	else
+	  gcloud storage buckets create gs://$(STATE_BUCKET) --project $(PROJECT_ID) --location $(REGION) \
+	    --uniform-bucket-level-access --public-access-prevention
+	  gcloud storage buckets update gs://$(STATE_BUCKET) --versioning
+	fi
+
+# --- Camadas ------------------------------------------------------------------------------------
+
+bootstrap: check-config ## APIs, bucket do state, orçamento, chave do Sealed Secrets
+	cd terraform/bootstrap && $(TF_INIT) && terraform apply
+
+infra: check-config ## Rede, NAT, GKE, IAM, IP do Load Balancer, bucket de backup
+	cd terraform/infra && $(TF_INIT) && terraform apply
+
+platform: check-config ## Argo CD e a Application raiz (o resto vem do Git)
+	cd terraform/platform && $(TF_INIT) && terraform apply
+
+up: state-bucket bootstrap infra creds platform ## Sobe tudo, na ordem
+	@echo "IP do Load Balancer (aponte o DuckDNS para ele): $$(cd terraform/infra && terraform output -raw ingress_ip)"
+
+creds: check-config ## Configura o kubectl pelo endpoint DNS do control plane
+	cd terraform/infra && eval "$$(terraform output -raw get_credentials)"
+
+ip: ## Mostra o IP fixo do Load Balancer
+	@cd terraform/infra && terraform output -raw ingress_ip; echo
+
+# Ordem do destroy:
+# 1. Apaga a Application raiz. O finalizer faz o Argo CD remover tudo, inclusive o Service
+#    LoadBalancer, o que libera a forwarding rule no GCP.
+# 2. Apaga PVCs que sobraram (StatefulSets não removem os seus), senão os discos ficam cobrando.
+# 3. Destrói platform e infra. O bootstrap fica: guarda o state e a chave do Sealed Secrets.
+down: check-config ## Destrói cluster e rede sem deixar recursos órfãos (o bootstrap fica)
+	kubectl -n argocd delete application root --wait=true --timeout=10m || true
+	kubectl delete pvc --all --all-namespaces --wait=true --timeout=5m || true
+	cd terraform/platform && $(TF_INIT) && terraform destroy
+	cd ../infra && $(TF_INIT) && terraform destroy
+
+# --- Qualidade (offline, sem GCP) ---------------------------------------------------------------
+
+validate: ## fmt, init sem backend e validate nas três camadas
+	terraform fmt -check -recursive terraform
+	for l in $(LAYERS); do
+	  echo "== $$l"
+	  (cd terraform/$$l && terraform init -backend=false -input=false >/dev/null && terraform validate)
+	done
+
+lint: ## tflint com o ruleset do Google
+	tflint --init --config "$(CURDIR)/.tflint.hcl"
+	for l in $(LAYERS); do
+	  echo "== $$l"
+	  tflint --chdir terraform/$$l --config "$(CURDIR)/.tflint.hcl"
+	done
+
+scan: ## Trivy no código próprio (Terraform e manifests)
+	trivy config --exit-code 1 --severity MEDIUM,HIGH,CRITICAL --skip-version-check --ignorefile .trivyignore.yaml .
+
+# --- Segredos -----------------------------------------------------------------------------------
+
+seal-cert: ## Exporta o certificado público do Sealed Secrets para o kubeseal (fora do Git)
+	cd terraform/bootstrap && $(TF_INIT) >/dev/null && terraform output -raw sealed_secrets_cert_pem > ../../sealed-secrets.pem
+	@echo "Use: kubeseal --cert sealed-secrets.pem --format yaml < segredo.yaml > sealed.yaml"

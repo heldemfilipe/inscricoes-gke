@@ -1,0 +1,4 @@
+# Fim de linha LF em tudo, também no Windows (Makefile, scripts e YAML rodam no Linux do CI e do cluster)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
