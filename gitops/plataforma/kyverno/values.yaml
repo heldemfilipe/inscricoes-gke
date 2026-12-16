@@ -1,0 +1,13 @@
+# Valores do chart kyverno. Uma réplica de cada controlador basta no laboratório; em produção o
+# admission controller teria 3 réplicas, porque ele intercepta toda criação de pod.
+admissionController:
+  replicas: 1
+
+backgroundController:
+  replicas: 1
+
+cleanupController:
+  replicas: 1
+
+reportsController:
+  replicas: 1

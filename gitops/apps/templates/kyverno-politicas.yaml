@@ -1,0 +1,20 @@
+# Políticas próprias (ValidatingPolicy). Onda 1: dependem dos CRDs instalados pelo kyverno.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno-politicas
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/plataforma/kyverno-politicas
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  {{- include "apps.syncPolicy" . | nindent 2 }}

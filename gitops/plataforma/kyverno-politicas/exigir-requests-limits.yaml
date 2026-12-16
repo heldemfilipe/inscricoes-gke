@@ -1,0 +1,39 @@
+# Todo contêiner declara quanto pede de CPU e memória (requests) e o teto de memória (limits).
+# Sem requests, o scheduler não sabe onde cabe o pod; sem limite de memória, um vazamento derruba o nó.
+#
+# Modo Audit: registra a violação num PolicyReport, sem bloquear. Os charts de terceiros ainda estão
+# sendo ajustados; o bloqueio (Deny) entra na Etapa 5, começando pelo namespace da aplicação.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: exigir-requests-limits
+spec:
+  validationActions: [Audit]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+    # Namespaces do Kubernetes e do GKE ficam de fora: não são nossos
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - kube-public
+            - kube-node-lease
+            - gke-managed-system
+            - gke-managed-filestorecsi
+            - gke-managed-networking-dra-driver
+            - gke-managed-volumepopulator
+            - gmp-system
+            - gmp-public
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          has(c.resources) && has(c.resources.requests) &&
+          'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
+          has(c.resources.limits) && 'memory' in c.resources.limits)
+      message: "Todo contêiner precisa de requests.cpu, requests.memory e limits.memory."
