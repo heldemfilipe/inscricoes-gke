@@ -28,3 +28,11 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    # Sem retry, um sync automático que falha (ex.: CRD ainda não instalado na primeira subida) só
+    # seria tentado de novo no próximo commit. Com retry, a root insiste até as ondas anteriores ficarem prontas.
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 3m
