@@ -1,0 +1,6 @@
+# Preenchidos pelo Terraform (terraform/platform/main.tf)
+repoURL: ""
+targetRevision: main
+domain: ""
+ingressIP: ""
+backupBucket: ""
