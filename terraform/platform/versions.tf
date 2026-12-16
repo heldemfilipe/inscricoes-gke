@@ -39,6 +39,12 @@ provider "kubernetes" {
 }
 
 provider "helm" {
+  # Configuração e cache de repositórios Helm próprios do projeto, fora do Helm global da máquina.
+  # Sem isso o provider lê o ~/.config/helm da pessoa: um repositório registrado lá com cache
+  # apagado (pasta Temp limpa) quebra o apply com "no cached repo found".
+  repository_config_path = "${path.module}/.helm/repositories.yaml"
+  repository_cache       = "${path.module}/.helm/cache"
+
   kubernetes = {
     host  = local.cluster_host
     token = data.google_client_config.this.access_token

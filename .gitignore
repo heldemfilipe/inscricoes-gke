@@ -1,5 +1,7 @@
 # Terraform: state, planos e variáveis locais nunca entram no Git
 **/.terraform/*
+# Cache de repositórios Helm do provider (terraform/platform)
+**/.helm/
 *.tfstate
 *.tfstate.*
 *.tfplan
