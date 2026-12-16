@@ -52,13 +52,14 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 
 ## Como está dividido
 
-| Pasta                 | O que tem                                                                                     |
-|-----------------------|-----------------------------------------------------------------------------------------------|
-| `terraform/bootstrap` | APIs, bucket do state (adotado com `import`), alerta de orçamento, chave do Sealed Secrets    |
-| `terraform/infra`     | VPC, Cloud NAT, IP fixo do LB, GKE, node pool spot, service account dos nós, bucket de backup |
-| `terraform/platform`  | Chave do Sealed Secrets no cluster, Argo CD e a Application raiz                              |
-| `gitops/`             | Tudo o que roda no cluster, aplicado pelo Argo CD *(Etapa 2)*                                 |
-| `docs/decisions`      | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                      |
+| Pasta                 | O que tem                                                                                                     |
+|-----------------------|---------------------------------------------------------------------------------------------------------------|
+| `terraform/bootstrap` | APIs, bucket do state (adotado com `import`), alerta de orçamento, chave do Sealed Secrets                    |
+| `terraform/infra`     | VPC, Cloud NAT, IP fixo do LB, GKE, node pool spot, service account dos nós, bucket de backup                 |
+| `terraform/platform`  | Chave do Sealed Secrets no cluster, Argo CD e a Application raiz                                              |
+| `gitops/apps`         | Chart com as Applications do Argo CD (app-of-apps) e a rota HTTPS do Argo CD                                  |
+| `gitops/plataforma`   | Valores e manifests de cada componente: Traefik, cert-manager, emissores, Sealed Secrets, Kyverno e políticas |
+| `docs/decisions`      | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                                      |
 
 ## Principais decisões
 
@@ -75,18 +76,22 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 
 ## Versões
 
-| Peça                       | Versão            | Observação                        |
-|----------------------------|-------------------|-----------------------------------|
-| Terraform                  | 1.17 ou mais novo |                                   |
-| Provider google            | ~> 8.12           |                                   |
-| Provider helm / kubernetes | ~> 3.3 / ~> 3.6   |                                   |
-| GKE                        | canal REGULAR     | O GKE escolhe e atualiza a versão |
-| Chart do Argo CD           | argo-cd 10.20.12  | Instala o Argo CD v3.6.6          |
+| Peça                       | Versão            | Observação                           |
+|----------------------------|-------------------|--------------------------------------|
+| Terraform                  | 1.17 ou mais novo |                                      |
+| Provider google            | ~> 8.12           |                                      |
+| Provider helm / kubernetes | ~> 3.3 / ~> 3.6   |                                      |
+| GKE                        | canal REGULAR     | O GKE escolhe e atualiza a versão    |
+| Chart do Argo CD           | argo-cd 10.20.12  | Instala o Argo CD v3.6.6             |
+| Traefik                    | chart 43.3.0      | Traefik v3.8.2                       |
+| cert-manager               | v1.21.3           |                                      |
+| Sealed Secrets             | chart 2.22.0      | Controller 0.41.2, igual ao kubeseal |
+| Kyverno                    | chart 3.10.0      | Kyverno v1.20.0                      |
 
 ## Etapas
 
 - [x] Etapa 1: Terraform em camadas (bootstrap, infra, platform), aplicado no GCP (guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md))
-- [ ] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets, Kyverno)
+- [ ] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets, Kyverno): escrita e validada, **não aplicada** (guia em [docs/02-etapa-2-plataforma.md](docs/02-etapa-2-plataforma.md))
 - [ ] Etapa 3: Pretix, CloudNativePG com backup no GCS e Valkey
 - [ ] Etapa 4: observabilidade (métricas, logs, traces, Uptime Kuma, alertas no Telegram e por e-mail)
 - [ ] Etapa 5: segurança (NetworkPolicy, Kyverno, Pod Security) e CI de validação
@@ -119,7 +124,7 @@ make scan       # Trivy no código próprio; exceções justificadas em .trivyig
 | `terraform/bootstrap` | aplicado: bucket do state, APIs, orçamento e chave do Sealed Secrets                            |
 | `terraform/infra`     | aplicado: VPC, NAT, IP `35.232.211.2`, cluster `igreja` (1.36.6), 3 nós spot e bucket de backup |
 | `terraform/platform`  | aplicado: Argo CD v3.6.6 e Application `root` (fica `Unknown` até existir `gitops/apps`)        |
-| `gitops/`             | **não criado** (Etapa 2)                                                                        |
+| `gitops/`             | escrito e validado (`helm template`, dry-run no cluster, Trivy); **não aplicado**               |
 
 ## Experimentos
 
