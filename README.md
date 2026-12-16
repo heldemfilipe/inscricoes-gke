@@ -1,1 +1,142 @@
 # inscricoes-gke
+
+Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana, Loki, Tempo e Uptime Kuma.
+
+> **Status: em construção.** A Etapa 1 (Terraform) está escrita e validada offline (`validate`, `tflint`, Trivy). **Nada foi aplicado no GCP ainda.** O que não foi executado fica marcado como tal.
+
+## Problema
+
+Na igreja, as inscrições do retiro anual são feitas assim:
+
+1. Um Google Forms coleta nome, idade e alojamento.
+2. A pessoa paga por PIX e manda o comprovante no WhatsApp.
+3. Alguém confere o extrato e marca na planilha quem pagou.
+
+O resultado: **vende-se mais vaga do que o alojamento comporta**, ninguém sabe ao certo quem pagou, a lista de presença sai impressa da planilha e, quando as inscrições abrem, todo mundo entra ao mesmo tempo. Ninguém fica sabendo se o formulário caiu.
+
+## Solução
+
+O **Pretix** controla:
+
+- lotação por tipo de ingresso (adulto, criança, alojamento);
+- status do pagamento de cada pedido;
+- fila de espera quando as vagas acabam;
+- check-in por QR code no dia do evento.
+
+A plataforma em volta garante que ele fique no ar no pico da abertura e avisa no Telegram quando algo sai do normal.
+
+## Visão geral
+
+```mermaid
+flowchart LR
+  u([Inscritos]) -->|HTTPS| ip[IP fixo]
+  ip --> lb[Network LB L4]
+  subgraph gke[GKE Standard zonal · nós spot privados]
+    lb --> tr[Traefik + cert-manager]
+    tr --> px[Pretix]
+    px --> pg[(CloudNativePG<br/>primário + réplica)]
+    px --> vk[(Valkey)]
+    tr --> gf[Grafana]
+    tr --> ar[Argo CD]
+    tr --> uk[Uptime Kuma]
+    prom[Prometheus] --> am[Alertmanager]
+    alloy[Alloy] --> loki[Loki]
+    tr -. OTLP .-> tempo[Tempo]
+  end
+  pg -->|Workload Identity| gcs[(GCS backups)]
+  am --> tg([Telegram / e-mail])
+  git[(GitHub)] -->|pull| ar
+```
+
+São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Argo CD aplica tudo o que está em `gitops/`. Ninguém roda `kubectl apply` à mão no caminho normal.
+
+## Como está dividido
+
+| Pasta                 | O que tem                                                                                     |
+|-----------------------|-----------------------------------------------------------------------------------------------|
+| `terraform/bootstrap` | APIs, bucket do state (adotado com `import`), alerta de orçamento, chave do Sealed Secrets    |
+| `terraform/infra`     | VPC, Cloud NAT, IP fixo do LB, GKE, node pool spot, service account dos nós, bucket de backup |
+| `terraform/platform`  | Chave do Sealed Secrets no cluster, Argo CD e a Application raiz                              |
+| `gitops/`             | Tudo o que roda no cluster, aplicado pelo Argo CD *(Etapa 2)*                                 |
+| `docs/decisions`      | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                      |
+
+## Principais decisões
+
+| Decisão                                                            | Motivo                                                                                                                                       |
+|--------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| GKE Standard **zonal** com nós **spot**                            | A taxa de gestão do cluster zonal entra no free tier; spot custa de 60% a 90% menos ([0001](docs/decisions/0001-gke-standard-zonal-spot.md)) |
+| Terraform em 3 camadas, state no GCS                               | O `make down` destrói cluster e rede, mas mantém o state e a chave ([0002](docs/decisions/0002-terraform-em-camadas.md))                     |
+| Nós privados, Cloud NAT, **Network LB com IP fixo** e Traefik      | Uma entrada só, TLS com cert-manager; o ingress-nginx foi aposentado em março de 2026 ([0003](docs/decisions/0003-rede-privada-nat-lb.md))   |
+| Control plane pelo **endpoint DNS com IAM**                        | Sem allowlist de IP que trava quando o IP de casa muda ([0004](docs/decisions/0004-acesso-ao-control-plane.md))                              |
+| Chave do Sealed Secrets gerada pelo Terraform                      | O cluster recriado continua abrindo os segredos do Git ([0005](docs/decisions/0005-chave-do-sealed-secrets.md))                              |
+| Workload Identity direto na ServiceAccount do banco                | Backup no GCS sem chave JSON ([0006](docs/decisions/0006-workload-identity-backup.md))                                                       |
+| Argo CD (pull) no lugar de pipeline (push)                         | A credencial não sai do cluster e o drift é corrigido sozinho ([0007](docs/decisions/0007-gitops-argo-cd.md))                                |
+| Grafana, Loki, Tempo e Uptime Kuma; SigNoz, Velero e Vault de fora | Uma interface só, cabe no trial, tudo open source ([0008](docs/decisions/0008-stack-open-source.md))                                         |
+
+## Versões
+
+| Peça                       | Versão            | Observação                        |
+|----------------------------|-------------------|-----------------------------------|
+| Terraform                  | 1.17 ou mais novo |                                   |
+| Provider google            | ~> 8.12           |                                   |
+| Provider helm / kubernetes | ~> 3.3 / ~> 3.6   |                                   |
+| GKE                        | canal REGULAR     | O GKE escolhe e atualiza a versão |
+| Chart do Argo CD           | argo-cd 10.20.12  | Instala o Argo CD v3.6.6          |
+
+## Etapas
+
+- [x] Etapa 1: Terraform em camadas (bootstrap, infra, platform), validado offline (guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md))
+- [ ] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets, Kyverno)
+- [ ] Etapa 3: Pretix, CloudNativePG com backup no GCS e Valkey
+- [ ] Etapa 4: observabilidade (métricas, logs, traces, Uptime Kuma, alertas no Telegram e por e-mail)
+- [ ] Etapa 5: segurança (NetworkPolicy, Kyverno, Pod Security) e CI de validação
+- [ ] Etapa 6: teste de carga (k6), experimentos de falha e fechamento
+
+## Como rodar
+
+Requisitos: `gcloud`, `terraform` 1.17+, `kubectl`, `kubeseal` e `make`.
+
+```bash
+cp config.mk.example config.mk   # projeto, conta de faturamento, domínio, repositório
+make gcp-login                   # gcloud + Application Default Credentials
+make up                          # state-bucket -> bootstrap -> infra -> creds -> platform
+make ip                          # IP fixo do Load Balancer: aponte o DuckDNS para ele
+make down                        # destrói cluster e rede sem deixar recursos órfãos (o bootstrap fica)
+```
+
+Qualidade, offline e sem GCP:
+
+```bash
+make validate   # fmt, init sem backend e validate nas três camadas
+make lint       # tflint com o ruleset do Google
+make scan       # Trivy no código próprio; exceções justificadas em .trivyignore.yaml
+```
+
+## Status do que foi feito
+
+| Peça                  | Status                                                                                             |
+|-----------------------|----------------------------------------------------------------------------------------------------|
+| `terraform/bootstrap` | validado; **não aplicado**                                                                         |
+| `terraform/infra`     | validado, tflint e Trivy limpos (3 exceções justificadas em `.trivyignore.yaml`); **não aplicado** |
+| `terraform/platform`  | validado; **não aplicado**                                                                         |
+| `gitops/`             | **não criado** (Etapa 2)                                                                           |
+
+## Experimentos
+
+Planejados para a Etapa 6; nenhum foi executado ainda.
+
+| Experimento                                                     | Status        |
+|-----------------------------------------------------------------|---------------|
+| Pico na abertura das inscrições (k6)                            | não executado |
+| Perda de um nó spot (failover do CNPG, PDB, alerta no Telegram) | não executado |
+| Drift e self-heal do Argo CD                                    | não executado |
+| Restauração do banco a partir do backup no GCS                  | não executado |
+| `make down` seguido de `make up` com os mesmos SealedSecrets    | não executado |
+
+## Custo
+
+Estimativa, **nada foi cobrado ainda**: cerca de US$ 60 a 70 por mês com 3 nós `e2-standard-2` spot, discos, Load Balancer e Cloud NAT. A taxa do cluster zonal é coberta pelo free tier do GKE. Nos dias de teste o gasto fica em poucos dólares, coberto pelo crédito do trial. O alerta de orçamento (`terraform/bootstrap/budget.tf`) avisa por e-mail em 25%, 50% e 90% do gasto e em 100% do gasto previsto.
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).
