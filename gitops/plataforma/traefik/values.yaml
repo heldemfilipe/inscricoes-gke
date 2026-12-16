@@ -1,0 +1,101 @@
+# Valores do chart traefik. O IP do Service vem do Terraform (gitops/apps/templates/traefik.yaml).
+
+# Duas réplicas em nós diferentes, e no máximo uma fora do ar por vez (upgrade de nó, nó spot retomado)
+deployment:
+  replicas: 2
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: traefik
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+# Sem consulta de versão nova e sem estatística anônima para a Traefik Labs
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+# Network Load Balancer (L4) do GCP. externalTrafficPolicy Local preserva o IP real de quem acessa,
+# o que importa para os logs de acesso e para limitar tentativas de login por IP.
+service:
+  spec:
+    externalTrafficPolicy: Local
+
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+providers:
+  # IngressRoute (CRD do Traefik): é como as apps deste repositório são expostas
+  kubernetesCRD:
+    enabled: true
+    allowCrossNamespace: false
+  # Ingress padrão: usado pelo cert-manager para o desafio HTTP-01 do Let's Encrypt
+  kubernetesIngress:
+    enabled: true
+
+ports:
+  web:
+    # Tudo que chega em HTTP volta como redirecionamento permanente para HTTPS...
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+    # ...menos o desafio do Let's Encrypt (/.well-known/acme-challenge/), que precisa responder em HTTP
+    allowACMEByPass: true
+  websecure:
+    http:
+      # Cabeçalhos de segurança em todas as respostas HTTPS (middleware definido em extraObjects)
+      middlewares:
+        - traefik-cabecalhos-seguranca@kubernetescrd
+
+# Dashboard do Traefik não fica exposto
+ingressRoute:
+  dashboard:
+    enabled: false
+
+# Logs em JSON: o Alloy (Etapa 4) envia ao Loki, que extrai campos como status e duração
+log:
+  format: json
+  level: INFO
+
+accessLog:
+  enabled: true
+  format: json
+
+# Métricas Prometheus na porta interna "metrics" (a coleta entra na Etapa 4)
+metrics:
+  prometheus:
+    entryPoint: metrics
+
+extraObjects:
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: cabecalhos-seguranca
+      namespace: traefik
+    spec:
+      headers:
+        # HSTS: o navegador passa a usar só HTTPS neste domínio por 1 ano
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        # Impede que o navegador "adivinhe" o tipo do conteúdo
+        contentTypeNosniff: true
+        # Só o próprio site pode colocar as páginas em iframe (proteção contra clickjacking)
+        customFrameOptionsValue: SAMEORIGIN
+        referrerPolicy: strict-origin-when-cross-origin

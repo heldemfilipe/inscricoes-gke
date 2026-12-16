@@ -1,0 +1,30 @@
+# Entrada única do cluster: Service LoadBalancer com o IP fixo do Terraform (igreja-ingress).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://traefik.github.io/charts
+      chart: traefik
+      targetRevision: {{ .Values.versoes.traefik }}
+      helm:
+        releaseName: traefik
+        valueFiles:
+          - $values/gitops/plataforma/traefik/values.yaml
+        # Único valor que vem do Terraform: o IP reservado
+        valuesObject:
+          service:
+            spec:
+              loadBalancerIP: {{ .Values.ingressIP | quote }}
+    {{- include "apps.valuesSource" . | nindent 4 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traefik
+  {{- include "apps.syncPolicy" . | nindent 2 }}
