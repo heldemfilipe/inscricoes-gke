@@ -1,0 +1,17 @@
+# Valores do chart sealed-secrets.
+
+# Nome que o kubeseal procura por padrão (kube-system/sealed-secrets-controller)
+fullnameOverride: sealed-secrets-controller
+
+# Sem rotação automática da chave. Por padrão o controller cria uma chave nova a cada 30 dias; os
+# segredos selados depois disso usariam uma chave que só existe dentro do cluster, e o "make down"
+# a perderia. A chave única vem do Terraform (terraform/bootstrap/sealed_secrets.tf), e a rotação é
+# um passo manual e consciente (docs/decisions/0005).
+keyrenewperiod: "0"
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    memory: 128Mi
