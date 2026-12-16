@@ -24,10 +24,14 @@ resource "google_storage_bucket" "backups" {
   }
 }
 
+# O pool "<projeto>.svc.id.goog" só passa a existir quando o cluster é criado com Workload Identity.
+# Por isso o nome do pool vem do próprio cluster (e não de "${var.project_id}.svc.id.goog"): a
+# referência faz o Terraform esperar o cluster antes de criar as permissões. Sem ela, as duas
+# permissões abaixo rodavam em paralelo com o cluster e falhavam com "Identity Pool does not exist".
 locals {
   db_principal = join("/", [
     "principal://iam.googleapis.com/projects/${data.google_project.this.number}",
-    "locations/global/workloadIdentityPools/${var.project_id}.svc.id.goog",
+    "locations/global/workloadIdentityPools/${google_container_cluster.this.workload_identity_config[0].workload_pool}",
     "subject/ns/${var.db_namespace}/sa/${var.db_cluster_name}",
   ])
 }
