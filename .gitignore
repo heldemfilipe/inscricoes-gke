@@ -1,0 +1,36 @@
+# Terraform: state, planos e variáveis locais nunca entram no Git
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Configuração local (ID do projeto, conta de faturamento, domínio)
+config.mk
+
+# Credenciais e chaves
+*.pem
+*.key
+*.p12
+*-key.json
+credentials*.json
+kubeconfig*
+.env
+.env.*
+
+# Segredos em texto puro antes de passar pelo kubeseal
+secrets-plain/
+
+# Editor e sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

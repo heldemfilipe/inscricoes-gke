@@ -1,0 +1,68 @@
+# Valores do chart argo-cd. O Terraform substitui ${domain}.
+global:
+  domain: argocd.${domain}
+
+configs:
+  params:
+    # O TLS termina no Traefik (certificado do cert-manager); entre Traefik e Argo CD o tráfego é interno
+    server.insecure: true
+
+  cm:
+    # Visitante anônimo enxerga as Applications (só leitura), para o avaliador ver o GitOps sem login
+    users.anonymous.enabled: "true"
+    # Terminal web dentro dos pods: desligado
+    exec.enabled: "false"
+    # Polling do Git a cada 60 s (sem webhook, nada do GitHub precisa chegar no cluster)
+    timeout.reconciliation: 60s
+    # Status de saúde do Application filho (app-of-apps) volta a ser considerado
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+
+  rbac:
+    # Papel do anônimo: ver Applications, projetos e clusters. Sem logs, sem exec, sem sync.
+    policy.default: role:anon
+    policy.csv: |
+      p, role:anon, applications, get, */*, allow
+      p, role:anon, projects, get, *, allow
+      p, role:anon, clusters, get, *, allow
+
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
+
+# Recursos enxutos: cluster pequeno
+controller:
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { memory: 1Gi }
+
+server:
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 256Mi }
+
+repoServer:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+applicationSet:
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+redis:
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { memory: 128Mi }

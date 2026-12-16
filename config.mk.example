@@ -1,0 +1,18 @@
+# Copie para config.mk (que fica fora do Git) e preencha.
+# O Makefile lê este arquivo e repassa os valores ao Terraform como TF_VAR_*.
+
+# ID do projeto no GCP (gcloud projects list)
+PROJECT_ID      := meu-projeto-123456
+# Conta de faturamento do trial (gcloud billing accounts list), formato XXXXXX-XXXXXX-XXXXXX
+BILLING_ACCOUNT := 000000-000000-000000
+# Valor do alerta de orçamento, na moeda da conta de faturamento
+BUDGET_AMOUNT   := 300
+
+REGION          := us-central1
+ZONE            := us-central1-a
+
+# Subdomínio do DuckDNS, sem "https://": as apps ficam em inscricoes.<DOMAIN>, grafana.<DOMAIN> etc.
+DOMAIN          := meu-retiro.duckdns.org
+
+# Repositório público que o Argo CD acompanha
+REPO_URL        := https://github.com/heldemfilipe/inscricoes-gke.git

@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  # O finalizer faz o Argo CD apagar tudo o que criou quando a raiz é removida (make down).
+  # Sem ele, o Service LoadBalancer e os discos ficariam órfãos no GCP, gerando custo.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/apps
+    # gitops/apps é um chart: os valores abaixo chegam a todas as Applications filhas
+    helm:
+      valuesObject:
+        repoURL: {{ .Values.repoURL | quote }}
+        targetRevision: {{ .Values.targetRevision | quote }}
+        domain: {{ .Values.domain | quote }}
+        ingressIP: {{ .Values.ingressIP | quote }}
+        backupBucket: {{ .Values.backupBucket | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
