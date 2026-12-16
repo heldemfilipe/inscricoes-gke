@@ -1,0 +1,41 @@
+# Valores do chart cert-manager.
+
+# O chart instala os CRDs (Certificate, ClusterIssuer...) e os mantém se a Application for removida:
+# apagar o CRD apagaria todos os certificados do cluster junto.
+crds:
+  enabled: true
+  keep: true
+
+global:
+  # Eleição de líder no próprio namespace, sem precisar de permissão no kube-system
+  leaderElection:
+    namespace: cert-manager
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 192Mi
+
+webhook:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 96Mi
+
+cainjector:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 192Mi
+
+# Métricas expostas; o ServiceMonitor entra na Etapa 4, quando o Prometheus Operator existir
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: false

@@ -1,0 +1,16 @@
+# Ambiente de testes do Let's Encrypt: certificados não confiáveis pelo navegador, mas sem os limites
+# de emissão da produção. Útil para depurar o desafio HTTP-01 sem queimar a cota.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    # Chave da conta ACME (criada pelo cert-manager no primeiro uso)
+    privateKeySecretRef:
+      name: letsencrypt-staging-conta
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik
