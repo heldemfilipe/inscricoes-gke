@@ -29,6 +29,9 @@ kubeconfig*
 # Segredos em texto puro antes de passar pelo kubeseal
 secrets-plain/
 
+# Logs de execução (make up 2>&1 | tee make-up.log): podem ter IDs e nomes de recursos
+*.log
+
 # Editor e sistema
 .vscode/
 .idea/
