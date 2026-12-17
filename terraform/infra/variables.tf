@@ -69,6 +69,12 @@ variable "db_cluster_name" {
   default     = "pretix-db"
 }
 
+variable "db_restore_cluster_name" {
+  description = "Nome do Cluster temporário do teste de restauração (só lê o bucket de backup)"
+  type        = string
+  default     = "pretix-db-restauracao"
+}
+
 variable "backup_retention_days" {
   description = "Dias até o bucket apagar os objetos de backup"
   type        = number

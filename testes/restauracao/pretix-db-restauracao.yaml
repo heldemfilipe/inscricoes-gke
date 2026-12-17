@@ -1,0 +1,34 @@
+# Teste de restauração do backup: cria um banco NOVO a partir do backup no GCS (backup base do dia
+# mais todos os WALs até agora) e não mexe no banco de verdade. É temporário e fica fora do GitOps:
+# aplicado à mão e apagado depois do teste (docs/06-etapa-6-testes.md).
+#
+#   kubectl apply -f testes/restauracao/pretix-db-restauracao.yaml
+#   kubectl -n databases delete cluster pretix-db-restauracao
+#
+# A ServiceAccount databases/pretix-db-restauracao, que o CNPG cria, só tem leitura no bucket
+# (terraform/infra/backup.tf). Sem o plugin de arquivamento de WAL: o restaurado não grava nada lá.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pretix-db-restauracao
+  namespace: databases
+spec:
+  instances: 1
+  storage:
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  bootstrap:
+    recovery:
+      source: backup-pretix-db
+  externalClusters:
+    - name: backup-pretix-db
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: pretix-backup
+          serverName: pretix-db

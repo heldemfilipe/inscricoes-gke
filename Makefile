@@ -19,7 +19,8 @@ export TF_VAR_domain             = $(DOMAIN)
 export TF_VAR_repo_url           = $(REPO_URL)
 
 .PHONY: help check-config gcp-login state-bucket bootstrap infra platform up creds down \
-        validate lint scan seal-cert seal-db seal-grafana seal-alertas nos-desligar nos-ligar ip
+        validate lint scan seal-cert seal-db seal-grafana seal-alertas nos-desligar nos-ligar ip \
+        evento-teste carga
 
 help: ## Lista os alvos
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -68,6 +69,12 @@ nos-desligar: check-config ## Desliga os nós agora (o agendamento religa às 06
 
 nos-ligar: check-config ## Liga os nós agora (o agendamento desliga às 22h00)
 	gcloud workflows run liga-desliga-nos --project=$(PROJECT_ID) --location=$(REGION) --data='{"acao":"ligar"}'
+
+evento-teste: ## Cria o evento de teste /igreja-teste/retiro-2027/ (300 vagas, PIX fictício, modo de teste)
+	kubectl -n applications exec -i deploy/pretix -c cron -- pretix shell < testes/evento-de-teste.py
+
+carga: check-config ## Teste de carga da abertura das inscrições (k6, até 100 usuários, 8 min)
+	k6 run -e URL=https://inscricoes.$(DOMAIN)/igreja-teste/retiro-2027 testes/carga/abertura-inscricoes.js
 
 ip: ## Mostra o IP fixo do Load Balancer
 	@cd terraform/infra && terraform output -raw ingress_ip; echo
