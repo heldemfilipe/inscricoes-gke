@@ -1,0 +1,12 @@
+# Valores vindos do Terraform (terraform/platform/charts/root). Aqui ficam vazios: a root os preenche.
+repoURL: ""
+targetRevision: main
+domain: ""
+ingressIP: ""
+backupBucket: ""
+
+# Versões de todos os charts num lugar só. Atualizar um componente = mudar uma linha e abrir PR.
+versoes:
+  traefik: 43.3.0          # Traefik v3.8.2
+  certManager: v1.21.3
+  sealedSecrets: 2.22.0    # controller 0.41.2, mesma versão do kubeseal

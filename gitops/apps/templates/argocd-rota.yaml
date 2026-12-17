@@ -1,0 +1,39 @@
+# Rota HTTPS do próprio Argo CD (argocd.<domínio>). Fica na root, e não numa Application filha, porque
+# precisa do domínio que vem do Terraform. Onda 2: depois do Traefik (CRD IngressRoute) e dos emissores.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    # Na primeira subida o CRD ainda não existe quando o Argo CD faz o dry-run
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretName: argocd-tls
+  dnsNames:
+    - argocd.{{ .Values.domain }}
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`argocd.{{ .Values.domain }}`)
+      services:
+        # server.insecure: o Argo CD fala HTTP; o TLS termina no Traefik
+        - name: argocd-server
+          port: 80
+  tls:
+    secretName: argocd-tls
