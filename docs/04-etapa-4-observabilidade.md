@@ -120,16 +120,17 @@ O kube-prometheus-stack fica na onda 1 porque o webhook do operador usa um certi
 
 ### `gitops/observabilidade/alertas-e-paineis/` (chart próprio)
 
-| Arquivo                                | O que faz                                                                                          |
-|----------------------------------------|----------------------------------------------------------------------------------------------------|
-| `values.yaml`                          | Os limites dos alertas (tempo fora do ar, % de erro, p95, horas de backup, dias de certificado)    |
-| `templates/coleta.yaml`                | PodMonitors `traefik`, `cert-manager` e `pretix-db`: o que o Prometheus coleta além do padrão      |
-| `templates/regras.yaml`                | PrometheusRule `inscricoes-alertas`                                                                |
-| `templates/painel.yaml`                | ConfigMap `painel-inscricoes`, o painel "Inscrições" (veja abaixo)                                 |
-| `templates/painel-recursos.yaml`       | ConfigMap `painel-recursos`, o painel "Recursos (CPU e memória)" (veja abaixo)                     |
-| `templates/rota.yaml`                  | Certificado e rota HTTPS do Grafana                                                                |
-| `templates/senha-grafana.yaml`         | Senha do admin, selada. **Gerado pelo `make seal-grafana`**                                        |
-| `templates/segredos-alertmanager.yaml` | Token e chat_id do Telegram e URL do healthchecks.io, selados. **Gerado pelo `make seal-alertas`** |
+| Arquivo                                | O que faz                                                                                                        |
+|----------------------------------------|------------------------------------------------------------------------------------------------------------------|
+| `values.yaml`                          | Os limites dos alertas (tempo fora do ar, % de erro, p95, horas de backup, dias de certificado)                  |
+| `templates/coleta.yaml`                | PodMonitors `traefik`, `cert-manager` e `pretix-db`: o que o Prometheus coleta além do padrão                    |
+| `templates/regras.yaml`                | PrometheusRule `inscricoes-alertas`                                                                              |
+| `dashboards/inscricoes.json`           | O painel "Inscrições", em JSON puro (veja abaixo): abre e importa direto no Grafana                              |
+| `dashboards/recursos.json`             | O painel "Recursos (CPU e memória)" (veja abaixo)                                                                |
+| `templates/paineis.yaml`               | Um ConfigMap por arquivo de `dashboards/` (`painel-inscricoes`, `painel-recursos`), lido pelo sidecar do Grafana |
+| `templates/rota.yaml`                  | Certificado e rota HTTPS do Grafana                                                                              |
+| `templates/senha-grafana.yaml`         | Senha do admin, selada. **Gerado pelo `make seal-grafana`**                                                      |
+| `templates/segredos-alertmanager.yaml` | Token e chat_id do Telegram e URL do healthchecks.io, selados. **Gerado pelo `make seal-alertas`**               |
 
 **Por que os PodMonitors ficam aqui, e não nos charts do Traefik e do cert-manager:** eles precisam dos CRDs do Prometheus Operator. Ligados nos próprios charts, entrariam na onda 0, antes de o operador existir, e travariam a subida do Traefik num cluster novo.
 

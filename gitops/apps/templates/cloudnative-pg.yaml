@@ -1,18 +1,7 @@
 # Operador do PostgreSQL: cria primário e réplica, faz failover e chama o plugin de backup.
 # Fica no namespace databases, junto com o plugin, os bancos e o Valkey (namespaces por tipo).
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: cloudnative-pg
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-    # CRDs grandes: mesmo motivo do ServerSideApply na política comum
-    argocd.argoproj.io/compare-options: ServerSideDiff=true
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
+# CRDs grandes: mesmo motivo do ServerSideApply na política comum
+{{ include "apps.cabecalho" (dict "nome" "cloudnative-pg" "onda" "0" "serverSideDiff" true) }}
   sources:
     - repoURL: https://cloudnative-pg.github.io/charts
       chart: cloudnative-pg
@@ -22,7 +11,4 @@ spec:
         valueFiles:
           - $values/gitops/plataforma/cloudnative-pg/values.yaml
     {{- include "apps.valuesSource" . | nindent 4 }}
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: databases
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "databases") | nindent 2 }}

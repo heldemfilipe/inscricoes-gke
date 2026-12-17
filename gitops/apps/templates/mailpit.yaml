@@ -1,20 +1,4 @@
 # Servidor de e-mail de teste para o Pretix (manifests simples, sem chart).
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: mailpit
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
-  source:
-    repoURL: {{ .Values.repoURL | quote }}
-    targetRevision: {{ .Values.targetRevision | quote }}
-    path: gitops/plataforma/mailpit
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: services
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+{{ include "apps.cabecalho" (dict "nome" "mailpit" "onda" "0") }}
+  {{- include "apps.fonteGit" (dict "raiz" . "path" "gitops/plataforma/mailpit") | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "services") | nindent 2 }}

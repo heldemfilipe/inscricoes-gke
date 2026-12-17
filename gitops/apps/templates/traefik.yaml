@@ -1,15 +1,5 @@
 # Entrada única do cluster: Service LoadBalancer com o IP fixo do Terraform (igreja-ingress).
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: traefik
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
+{{ include "apps.cabecalho" (dict "nome" "traefik" "onda" "0") }}
   sources:
     - repoURL: https://traefik.github.io/charts
       chart: traefik
@@ -24,7 +14,4 @@ spec:
             spec:
               loadBalancerIP: {{ .Values.ingressIP | quote }}
     {{- include "apps.valuesSource" . | nindent 4 }}
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: services
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "services") | nindent 2 }}

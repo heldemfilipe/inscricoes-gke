@@ -50,12 +50,7 @@ spec:
             {{- include "pretix.env" . | nindent 12 }}
             - name: AUTOMIGRATE
               value: skip
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 15371
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
+          {{- include "pretix.semPrivilegio" . | nindent 10 }}
           resources:
             requests:
               cpu: 100m
@@ -79,25 +74,13 @@ spec:
           ports:
             - name: http
               containerPort: 80
-          # O Pretix responde 400 para domínio desconhecido, e o kubelet chama pelo IP do pod: o
-          # cabeçalho Host leva o domínio público.
           startupProbe:
-            httpGet:
-              path: /healthcheck/
-              port: http
-              httpHeaders:
-                - name: Host
-                  value: "{{ .Values.pretix.host }}.{{ .Values.domain }}"
+            {{- include "pretix.probeHttp" . | nindent 12 }}
             periodSeconds: 5
             failureThreshold: 24
           # /healthcheck/ consulta o banco e o cache
           readinessProbe:
-            httpGet:
-              path: /healthcheck/
-              port: http
-              httpHeaders:
-                - name: Host
-                  value: "{{ .Values.pretix.host }}.{{ .Values.domain }}"
+            {{- include "pretix.probeHttp" . | nindent 12 }}
             periodSeconds: 15
             timeoutSeconds: 5
           livenessProbe:
@@ -115,12 +98,7 @@ spec:
           image: {{ .Values.pretix.image }}
           command: [bash, -c, "while true; do pretix cron; sleep 300; done"]
           # Diferente do contêiner web, o cron não usa sudo: dá para fechar a escalada de privilégio
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 15371
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
+          {{- include "pretix.semPrivilegio" . | nindent 10 }}
           env:
             {{- include "pretix.env" . | nindent 12 }}
           resources:
