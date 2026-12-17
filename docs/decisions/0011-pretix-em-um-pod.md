@@ -10,7 +10,7 @@ No GKE, um disco comum (Persistent Disk, `ReadWriteOnce`) só monta em um nó po
 
 - **Uma réplica**, com a imagem oficial `pretix/standalone` em modo `all` (web + worker no mesmo contêiner) e um contêiner `cron` ao lado, no mesmo pod. Os dois usam o disco `pretix-dados`.
 - Estratégia `Recreate`: o pod novo só sobe depois que o antigo solta o disco.
-- As migrações do banco rodam no início do próprio contêiner. Com uma réplica, não há duas migrações ao mesmo tempo.
+- As migrações do banco rodam num initContainer (`migrate`), antes da web. Se o banco ainda não estiver pronto, o pod reinicia em vez de subir a web sem tabelas. Com uma réplica, não há duas migrações ao mesmo tempo.
 - **Pod Security `baseline`** no namespace `applications` (Etapa 5), e não `restricted`: o entrypoint oficial usa `sudo` para subir o supervisord, e o nginx roda como root na porta 80.
 
 ## Alternativas descartadas
