@@ -1,15 +1,5 @@
 # Logs: Loki monolítico, com 7 dias de retenção num disco de 10 Gi.
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: loki
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
+{{ include "apps.cabecalho" (dict "nome" "loki" "onda" "1") }}
   sources:
     - repoURL: https://grafana-community.github.io/helm-charts
       chart: loki
@@ -19,7 +9,4 @@ spec:
         valueFiles:
           - $values/gitops/observabilidade/loki/values.yaml
     {{- include "apps.valuesSource" . | nindent 4 }}
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: observability
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "observability") | nindent 2 }}

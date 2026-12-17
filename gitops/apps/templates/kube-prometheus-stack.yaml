@@ -1,18 +1,7 @@
 # Métricas e alertas: Prometheus, Alertmanager (Telegram + Watchdog), Grafana, node-exporter e
 # kube-state-metrics. Onda 1: o webhook do operador usa um certificado do cert-manager.
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: kube-prometheus-stack
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-    # CRDs muito grandes (Prometheus, Alertmanager...): diff feito pelo próprio servidor
-    argocd.argoproj.io/compare-options: ServerSideDiff=true
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
+# CRDs muito grandes (Prometheus, Alertmanager...): diff feito pelo próprio servidor
+{{ include "apps.cabecalho" (dict "nome" "kube-prometheus-stack" "onda" "1" "serverSideDiff" true) }}
   sources:
     - repoURL: https://prometheus-community.github.io/helm-charts
       chart: kube-prometheus-stack
@@ -28,7 +17,4 @@ spec:
               server:
                 root_url: "https://grafana.{{ .Values.domain }}"
     {{- include "apps.valuesSource" . | nindent 4 }}
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: observability
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "observability") | nindent 2 }}

@@ -1,15 +1,5 @@
 # Coletor de logs: lê os logs de todos os pods pela API do Kubernetes e manda para o Loki.
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: alloy
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
+{{ include "apps.cabecalho" (dict "nome" "alloy" "onda" "1") }}
   sources:
     - repoURL: https://grafana.github.io/helm-charts
       chart: alloy
@@ -19,7 +9,4 @@ spec:
         valueFiles:
           - $values/gitops/observabilidade/alloy/values.yaml
     {{- include "apps.valuesSource" . | nindent 4 }}
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: observability
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "observability") | nindent 2 }}

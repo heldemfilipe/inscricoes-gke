@@ -1,15 +1,5 @@
 # Emite e renova certificados TLS do Let's Encrypt. Os emissores ficam em cert-manager-issuers.
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: cert-manager
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
+{{ include "apps.cabecalho" (dict "nome" "cert-manager" "onda" "0") }}
   sources:
     - repoURL: https://charts.jetstack.io
       chart: cert-manager
@@ -19,7 +9,4 @@ spec:
         valueFiles:
           - $values/gitops/plataforma/cert-manager/values.yaml
     {{- include "apps.valuesSource" . | nindent 4 }}
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: services
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "services") | nindent 2 }}

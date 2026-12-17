@@ -1,20 +1,4 @@
 # Emissores do Let's Encrypt. Separados do cert-manager porque usam os CRDs dele: onda 1, depois do chart.
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: cert-manager-issuers
-  namespace: argocd
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
-spec:
-  project: default
-  source:
-    repoURL: {{ .Values.repoURL | quote }}
-    targetRevision: {{ .Values.targetRevision | quote }}
-    path: gitops/plataforma/cert-manager-issuers
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: services
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+{{ include "apps.cabecalho" (dict "nome" "cert-manager-issuers" "onda" "1") }}
+  {{- include "apps.fonteGit" (dict "raiz" . "path" "gitops/plataforma/cert-manager-issuers") | nindent 2 }}
+  {{- include "apps.destino" (dict "raiz" . "namespace" "services") | nindent 2 }}
