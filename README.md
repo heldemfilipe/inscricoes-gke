@@ -2,7 +2,7 @@
 
 Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana e Loki, com alertas no Telegram.
 
-> **Status: em construção.** Etapas 1 a 5 **aplicadas no GCP**: cluster GKE 1.36.6 com 3 nós spot (desligados das 22h00 às 06h30), Argo CD v3.6.6, plataforma com HTTPS válido, o Pretix em `https://inscricoes.meu-retiro.duckdns.org`, com banco replicado e backup no GCS, observabilidade com alertas no Telegram, Pod Security e NetworkPolicy em todos os namespaces, e CI de validação em cada PR. Falta a Etapa 6 (teste de carga e experimentos de falha). O que não foi executado fica marcado como tal.
+> **Status:** as 6 etapas **aplicadas no GCP**: cluster GKE 1.36.6 com 3 nós spot (desligados das 22h00 às 06h30), Argo CD v3.6.6, plataforma com HTTPS válido, o Pretix em `https://inscricoes.meu-retiro.duckdns.org`, com banco replicado e backup no GCS, observabilidade com alertas no Telegram, Pod Security e NetworkPolicy em todos os namespaces, CI de validação em cada PR, e teste de carga, falhas e restauração medidos ([docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md)). O que não foi executado fica marcado como tal.
 
 ## Problema
 
@@ -60,29 +60,31 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | `gitops/plataforma`            | Valores e manifests de cada componente: Traefik, cert-manager, emissores, Sealed Secrets, CloudNativePG, plugin de backup e Mailpit |
 | `gitops/plataforma/namespaces` | Namespaces com o nível de Pod Security e as regras de rede (NetworkPolicy) de cada um                                               |
 | `.github/workflows`            | CI de validação: Terraform, Trivy, gitleaks, schema dos manifests e alertas                                                         |
+| `testes`                       | Evento de teste por script, teste de carga (k6) e o banco do teste de restauração                                                   |
 | `gitops/aplicacao/pretix`      | Chart próprio do Pretix: banco `pretix-db`, backup no GCS, Valkey e rota HTTPS                                                      |
 | `gitops/observabilidade`       | Valores do kube-prometheus-stack, Loki e Alloy; chart próprio com coletas, alertas, painel "Inscrições" e rota do Grafana           |
 | `docs/decisions`               | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                                                            |
 
 ## Principais decisões
 
-| Decisão                                                                                                             | Motivo                                                                                                                                        |
-|---------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| GKE Standard **zonal** com nós **spot**                                                                             | A taxa de gestão do cluster zonal entra no free tier; spot custa de 60% a 90% menos ([0001](docs/decisions/0001-gke-standard-zonal-spot.md))  |
-| Terraform em 3 camadas, state no GCS                                                                                | O `make down` destrói cluster e rede, mas mantém o state e a chave ([0002](docs/decisions/0002-terraform-em-camadas.md))                      |
-| Nós privados, Cloud NAT, **Network LB com IP fixo** e Traefik                                                       | Uma entrada só, TLS com cert-manager; o ingress-nginx foi aposentado em março de 2026 ([0003](docs/decisions/0003-rede-privada-nat-lb.md))    |
-| Control plane pelo **endpoint DNS com IAM**                                                                         | Sem allowlist de IP que trava quando o IP de casa muda ([0004](docs/decisions/0004-acesso-ao-control-plane.md))                               |
-| Chave do Sealed Secrets gerada pelo Terraform                                                                       | O cluster recriado continua abrindo os segredos do Git ([0005](docs/decisions/0005-chave-do-sealed-secrets.md))                               |
-| Workload Identity direto na ServiceAccount do banco                                                                 | Backup no GCS sem chave JSON ([0006](docs/decisions/0006-workload-identity-backup.md))                                                        |
-| Argo CD (pull) no lugar de pipeline (push)                                                                          | A credencial não sai do cluster e o drift é corrigido sozinho ([0007](docs/decisions/0007-gitops-argo-cd.md))                                 |
-| Grafana, Prometheus e Loki; SigNoz, Velero e Vault de fora                                                          | Uma interface só, cabe no trial, tudo open source ([0008](docs/decisions/0008-stack-open-source.md))                                          |
-| Escopo enxuto: sem Kyverno, traces, Uptime Kuma e e-mail; PIX nativo do Pretix                                      | Menos peças para manter no prazo; o PIX manual já resolve overbooking e "quem pagou?" ([0009](docs/decisions/0009-escopo-simplificado.md))    |
-| Namespaces por tipo: `services`, `databases`, `applications`, `observability`                                       | Filtro e regra (NetworkPolicy, Pod Security) por tipo; senha do banco selada em 2 cópias ([0010](docs/decisions/0010-namespaces-por-tipo.md)) |
-| Pretix em 1 pod com a imagem oficial                                                                                | Web e worker precisam da mesma `/data`; NFS custaria mais que o cluster ([0011](docs/decisions/0011-pretix-em-um-pod.md))                     |
-| Métricas do Pretix pelo Traefik, logs pela API, Watchdog no healthchecks.io                                         | Sem `hostPath` nem `/metrics` com senha; um alerta externo vigia o monitoramento ([0012](docs/decisions/0012-observabilidade-enxuta.md))      |
-| E-mail do Pretix para o Mailpit (servidor de teste)                                                                 | Fluxo de confirmação visível na demonstração, sem conta externa ([0013](docs/decisions/0013-email-de-teste-mailpit.md))                       |
-| Nós desligados das 22h00 às 06h30 (Scheduler + Workflow)                                                            | Cerca de 35% a menos no custo dos nós, sem destruir o cluster ([0014](docs/decisions/0014-desligamento-noturno.md))                           |
-| Pod Security `restricted` (Pretix em `baseline`), entrada negada por padrão, saída do Pretix fechada, CI só leitura | Pod invadido não alcança o resto; nada quebrado chega à `main` ([0015](docs/decisions/0015-pod-security-networkpolicy-ci.md))                 |
+| Decisão                                                                                                             | Motivo                                                                                                                                                   |
+|---------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| GKE Standard **zonal** com nós **spot**                                                                             | A taxa de gestão do cluster zonal entra no free tier; spot custa de 60% a 90% menos ([0001](docs/decisions/0001-gke-standard-zonal-spot.md))             |
+| Terraform em 3 camadas, state no GCS                                                                                | O `make down` destrói cluster e rede, mas mantém o state e a chave ([0002](docs/decisions/0002-terraform-em-camadas.md))                                 |
+| Nós privados, Cloud NAT, **Network LB com IP fixo** e Traefik                                                       | Uma entrada só, TLS com cert-manager; o ingress-nginx foi aposentado em março de 2026 ([0003](docs/decisions/0003-rede-privada-nat-lb.md))               |
+| Control plane pelo **endpoint DNS com IAM**                                                                         | Sem allowlist de IP que trava quando o IP de casa muda ([0004](docs/decisions/0004-acesso-ao-control-plane.md))                                          |
+| Chave do Sealed Secrets gerada pelo Terraform                                                                       | O cluster recriado continua abrindo os segredos do Git ([0005](docs/decisions/0005-chave-do-sealed-secrets.md))                                          |
+| Workload Identity direto na ServiceAccount do banco                                                                 | Backup no GCS sem chave JSON ([0006](docs/decisions/0006-workload-identity-backup.md))                                                                   |
+| Argo CD (pull) no lugar de pipeline (push)                                                                          | A credencial não sai do cluster e o drift é corrigido sozinho ([0007](docs/decisions/0007-gitops-argo-cd.md))                                            |
+| Grafana, Prometheus e Loki; SigNoz, Velero e Vault de fora                                                          | Uma interface só, cabe no trial, tudo open source ([0008](docs/decisions/0008-stack-open-source.md))                                                     |
+| Escopo enxuto: sem Kyverno, traces, Uptime Kuma e e-mail; PIX nativo do Pretix                                      | Menos peças para manter no prazo; o PIX manual já resolve overbooking e "quem pagou?" ([0009](docs/decisions/0009-escopo-simplificado.md))               |
+| Namespaces por tipo: `services`, `databases`, `applications`, `observability`                                       | Filtro e regra (NetworkPolicy, Pod Security) por tipo; senha do banco selada em 2 cópias ([0010](docs/decisions/0010-namespaces-por-tipo.md))            |
+| Pretix em 1 pod com a imagem oficial                                                                                | Web e worker precisam da mesma `/data`; NFS custaria mais que o cluster ([0011](docs/decisions/0011-pretix-em-um-pod.md))                                |
+| Métricas do Pretix pelo Traefik, logs pela API, Watchdog no healthchecks.io                                         | Sem `hostPath` nem `/metrics` com senha; um alerta externo vigia o monitoramento ([0012](docs/decisions/0012-observabilidade-enxuta.md))                 |
+| E-mail do Pretix para o Mailpit (servidor de teste)                                                                 | Fluxo de confirmação visível na demonstração, sem conta externa ([0013](docs/decisions/0013-email-de-teste-mailpit.md))                                  |
+| Nós desligados das 22h00 às 06h30 (Scheduler + Workflow)                                                            | Cerca de 35% a menos no custo dos nós, sem destruir o cluster ([0014](docs/decisions/0014-desligamento-noturno.md))                                      |
+| Pod Security `restricted` (Pretix em `baseline`), entrada negada por padrão, saída do Pretix fechada, CI só leitura | Pod invadido não alcança o resto; nada quebrado chega à `main` ([0015](docs/decisions/0015-pod-security-networkpolicy-ci.md))                            |
+| Carga, falhas e restauração medidas no cluster de verdade, com o site sob carga                                     | Limite conhecido (~10 req/s), queda medida de cada falha, alertas corrigidos pelo que aconteceu ([0016](docs/decisions/0016-testes-de-carga-e-falha.md)) |
 
 ## Versões
 
@@ -112,7 +114,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 - [x] Etapa 3: Pretix (PIX pelo meio de pagamento "Transferência bancária"), CloudNativePG com backup no GCS e Valkey, em namespaces por tipo, aplicada (guia em [docs/03-etapa-3-aplicacao.md](docs/03-etapa-3-aplicacao.md))
 - [x] Etapa 4: observabilidade (métricas, logs e alertas no Telegram, com `Watchdog` para um dead man's switch externo), aplicada; Grafana em `https://grafana.meu-retiro.duckdns.org` (guia em [docs/04-etapa-4-observabilidade.md](docs/04-etapa-4-observabilidade.md))
 - [x] Etapa 5: segurança (Pod Security Admission e NetworkPolicy) e CI de validação, aplicada e testada (guia em [docs/05-etapa-5-seguranca.md](docs/05-etapa-5-seguranca.md))
-- [ ] Etapa 6: teste de carga (k6), experimentos de falha e fechamento
+- [x] Etapa 6: teste de carga (k6), experimentos de falha e restauração do backup, rodados no cluster; alertas e reservas de CPU corrigidos pelo resultado (guia em [docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md))
 
 ## Como rodar
 
@@ -157,18 +159,21 @@ make scan       # Trivy no código próprio; exceções justificadas em .trivyig
 | `gitops/` (Etapa 3)   | aplicado: Pretix com banco em 2 instâncias, primeiro backup no GCS concluído                                   |
 | `gitops/` (Etapa 4)   | aplicado: Prometheus, Alertmanager (Telegram e Watchdog), Grafana, Loki, Alloy, Mailpit e desligamento noturno |
 | Etapa 5               | aplicado: Pod Security e 25 NetworkPolicies; isolamento testado no cluster; CI verde no PR e na `main`         |
+| Etapa 6               | executado: carga de 100 usuários, 3 experimentos de falha e restauração do backup (114 s, dados iguais)        |
 
 ## Experimentos
 
-Planejados para a Etapa 6; nenhum foi executado ainda.
+Rodados na Etapa 6, em 17/12/2026, com o site sob carga ([docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md)).
 
-| Experimento                                                     | Status        |
-|-----------------------------------------------------------------|---------------|
-| Pico na abertura das inscrições (k6)                            | não executado |
-| Perda de um nó spot (failover do CNPG, PDB, alerta no Telegram) | não executado |
-| Drift e self-heal do Argo CD                                    | não executado |
-| Restauração do banco a partir do backup no GCS                  | não executado |
-| `make down` seguido de `make up` com os mesmos SealedSecrets    | não executado |
+| Experimento                                                  | Resultado                                                                                            |
+|--------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
+| Pico na abertura das inscrições (k6, 100 usuários)           | **Não aguentou**: 46% de falhas; limite em ~10 requisições/s (30 a 40 usuários)                      |
+| Matar o primário do banco                                    | ~10 s de erro; réplica promovida e 2 de 2 instâncias em 30 s                                         |
+| Perder o nó do primário e do Prometheus                      | ~30 s de erro; tudo de volta em 146 s; Watchdog não precisou avisar (Prometheus fora menos de 2 min) |
+| Perder o nó do Pretix                                        | **253 s fora**; `PretixForaDoAr` avisou no Telegram em 3 min 25 s                                    |
+| Restauração do banco a partir do backup no GCS               | Banco novo em 114 s, com os mesmos dados do original, até o que veio só dos WALs                     |
+| Drift e self-heal do Argo CD                                 | não executado                                                                                        |
+| `make down` seguido de `make up` com os mesmos SealedSecrets | não executado                                                                                        |
 
 ## Custo
 

@@ -10,6 +10,9 @@ inscrição → pedido pendente → PIX → confirmação → vaga ocupada
 
 > Os rótulos estão como aparecem no painel em português de Portugal ([0011](decisions/0011-pretix-em-um-pod.md)), com o nome em inglês entre parênteses quando a tradução pode variar.
 
+
+> **Atalho:** `make evento-teste` cria este mesmo evento por script (com 300 vagas, para o teste de carga), sem passar pelo painel ([testes/evento-de-teste.py](../testes/evento-de-teste.py)).
+
 ## 0. Antes de começar
 
 - Entre em `https://inscricoes.meu-retiro.duckdns.org/control/` com `admin@localhost`.
