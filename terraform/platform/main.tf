@@ -21,11 +21,22 @@ data "terraform_remote_state" "infra" {
 # Criada antes do controller (que vem pelo Argo CD). Com a label "active", o controller adota esta
 # chave em vez de gerar uma nova. Veja terraform/bootstrap/sealed_secrets.tf.
 
+locals {
+  # Nível mais rígido do Pod Security: sem root, sem escalada, capabilities zeradas, seccomp
+  pod_security_restricted = {
+    "pod-security.kubernetes.io/enforce" = "restricted"
+    "pod-security.kubernetes.io/audit"   = "restricted"
+    "pod-security.kubernetes.io/warn"    = "restricted"
+  }
+}
+
 # Namespace dos serviços de plataforma. Criado aqui porque a chave precisa existir nele antes do
 # controller subir; as Applications do Argo CD só o reaproveitam (CreateNamespace não recria).
 resource "kubernetes_namespace_v1" "services" {
   metadata {
     name = "services"
+    # Pod Security restricted (docs/decisions/0015); os outros namespaces estão em gitops/plataforma/namespaces
+    labels = local.pod_security_restricted
   }
 }
 
@@ -60,6 +71,17 @@ resource "helm_release" "argocd" {
   values = [templatefile("${path.module}/values/argocd.yaml", {
     domain = var.domain
   })]
+}
+
+# Pod Security restricted no namespace do Argo CD, que o helm_release cria. kubernetes_labels só
+# acrescenta estes labels, sem adotar o namespace inteiro.
+resource "kubernetes_labels" "argocd_pod_security" {
+  api_version = "v1"
+  kind        = "Namespace"
+  metadata {
+    name = helm_release.argocd.namespace
+  }
+  labels = local.pod_security_restricted
 }
 
 # A Application raiz (padrão app-of-apps) aponta para gitops/apps. Ela vem de um chart local em
