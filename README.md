@@ -1,6 +1,6 @@
 # inscricoes-gke
 
-Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana, Loki, Tempo e Uptime Kuma.
+Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana e Loki, com alertas no Telegram.
 
 > **Status: em construção.** A Etapa 1 (Terraform) foi **aplicada no GCP** em 16/12/2026: cluster GKE 1.36.6 com 3 nós spot e Argo CD v3.6.6 no ar. As próximas etapas ainda não foram executadas. O que não foi executado fica marcado como tal.
 
@@ -38,13 +38,12 @@ flowchart LR
     px --> vk[(Valkey)]
     tr --> gf[Grafana]
     tr --> ar[Argo CD]
-    tr --> uk[Uptime Kuma]
     prom[Prometheus] --> am[Alertmanager]
     alloy[Alloy] --> loki[Loki]
-    tr -. OTLP .-> tempo[Tempo]
   end
   pg -->|Workload Identity| gcs[(GCS backups)]
-  am --> tg([Telegram / e-mail])
+  am --> tg([Telegram])
+  am -. Watchdog .-> hc([dead man's switch externo])
   git[(GitHub)] -->|pull| ar
 ```
 
@@ -52,27 +51,28 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 
 ## Como está dividido
 
-| Pasta                 | O que tem                                                                                                     |
-|-----------------------|---------------------------------------------------------------------------------------------------------------|
-| `terraform/bootstrap` | APIs, bucket do state (adotado com `import`), alerta de orçamento, chave do Sealed Secrets                    |
-| `terraform/infra`     | VPC, Cloud NAT, IP fixo do LB, GKE, node pool spot, service account dos nós, bucket de backup                 |
-| `terraform/platform`  | Chave do Sealed Secrets no cluster, Argo CD e a Application raiz                                              |
-| `gitops/apps`         | Chart com as Applications do Argo CD (app-of-apps) e a rota HTTPS do Argo CD                                  |
-| `gitops/plataforma`   | Valores e manifests de cada componente: Traefik, cert-manager, emissores, Sealed Secrets, Kyverno e políticas |
-| `docs/decisions`      | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                                      |
+| Pasta                 | O que tem                                                                                     |
+|-----------------------|-----------------------------------------------------------------------------------------------|
+| `terraform/bootstrap` | APIs, bucket do state (adotado com `import`), alerta de orçamento, chave do Sealed Secrets    |
+| `terraform/infra`     | VPC, Cloud NAT, IP fixo do LB, GKE, node pool spot, service account dos nós, bucket de backup |
+| `terraform/platform`  | Chave do Sealed Secrets no cluster, Argo CD e a Application raiz                              |
+| `gitops/apps`         | Chart com as Applications do Argo CD (app-of-apps) e a rota HTTPS do Argo CD                  |
+| `gitops/plataforma`   | Valores e manifests de cada componente: Traefik, cert-manager, emissores, Sealed Secrets      |
+| `docs/decisions`      | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                      |
 
 ## Principais decisões
 
-| Decisão                                                            | Motivo                                                                                                                                       |
-|--------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| GKE Standard **zonal** com nós **spot**                            | A taxa de gestão do cluster zonal entra no free tier; spot custa de 60% a 90% menos ([0001](docs/decisions/0001-gke-standard-zonal-spot.md)) |
-| Terraform em 3 camadas, state no GCS                               | O `make down` destrói cluster e rede, mas mantém o state e a chave ([0002](docs/decisions/0002-terraform-em-camadas.md))                     |
-| Nós privados, Cloud NAT, **Network LB com IP fixo** e Traefik      | Uma entrada só, TLS com cert-manager; o ingress-nginx foi aposentado em março de 2026 ([0003](docs/decisions/0003-rede-privada-nat-lb.md))   |
-| Control plane pelo **endpoint DNS com IAM**                        | Sem allowlist de IP que trava quando o IP de casa muda ([0004](docs/decisions/0004-acesso-ao-control-plane.md))                              |
-| Chave do Sealed Secrets gerada pelo Terraform                      | O cluster recriado continua abrindo os segredos do Git ([0005](docs/decisions/0005-chave-do-sealed-secrets.md))                              |
-| Workload Identity direto na ServiceAccount do banco                | Backup no GCS sem chave JSON ([0006](docs/decisions/0006-workload-identity-backup.md))                                                       |
-| Argo CD (pull) no lugar de pipeline (push)                         | A credencial não sai do cluster e o drift é corrigido sozinho ([0007](docs/decisions/0007-gitops-argo-cd.md))                                |
-| Grafana, Loki, Tempo e Uptime Kuma; SigNoz, Velero e Vault de fora | Uma interface só, cabe no trial, tudo open source ([0008](docs/decisions/0008-stack-open-source.md))                                         |
+| Decisão                                                                        | Motivo                                                                                                                                       |
+|--------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| GKE Standard **zonal** com nós **spot**                                        | A taxa de gestão do cluster zonal entra no free tier; spot custa de 60% a 90% menos ([0001](docs/decisions/0001-gke-standard-zonal-spot.md)) |
+| Terraform em 3 camadas, state no GCS                                           | O `make down` destrói cluster e rede, mas mantém o state e a chave ([0002](docs/decisions/0002-terraform-em-camadas.md))                     |
+| Nós privados, Cloud NAT, **Network LB com IP fixo** e Traefik                  | Uma entrada só, TLS com cert-manager; o ingress-nginx foi aposentado em março de 2026 ([0003](docs/decisions/0003-rede-privada-nat-lb.md))   |
+| Control plane pelo **endpoint DNS com IAM**                                    | Sem allowlist de IP que trava quando o IP de casa muda ([0004](docs/decisions/0004-acesso-ao-control-plane.md))                              |
+| Chave do Sealed Secrets gerada pelo Terraform                                  | O cluster recriado continua abrindo os segredos do Git ([0005](docs/decisions/0005-chave-do-sealed-secrets.md))                              |
+| Workload Identity direto na ServiceAccount do banco                            | Backup no GCS sem chave JSON ([0006](docs/decisions/0006-workload-identity-backup.md))                                                       |
+| Argo CD (pull) no lugar de pipeline (push)                                     | A credencial não sai do cluster e o drift é corrigido sozinho ([0007](docs/decisions/0007-gitops-argo-cd.md))                                |
+| Grafana, Prometheus e Loki; SigNoz, Velero e Vault de fora                     | Uma interface só, cabe no trial, tudo open source ([0008](docs/decisions/0008-stack-open-source.md))                                         |
+| Escopo enxuto: sem Kyverno, traces, Uptime Kuma e e-mail; PIX nativo do Pretix | Menos peças para manter no prazo; o PIX manual já resolve overbooking e "quem pagou?" ([0009](docs/decisions/0009-escopo-simplificado.md))   |
 
 ## Versões
 
@@ -86,15 +86,14 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | Traefik                    | chart 43.3.0      | Traefik v3.8.2                       |
 | cert-manager               | v1.21.3           |                                      |
 | Sealed Secrets             | chart 2.22.0      | Controller 0.41.2, igual ao kubeseal |
-| Kyverno                    | chart 3.10.0      | Kyverno v1.20.0                      |
 
 ## Etapas
 
 - [x] Etapa 1: Terraform em camadas (bootstrap, infra, platform), aplicado no GCP (guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md))
-- [ ] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets, Kyverno): escrita e validada, **não aplicada** (guia em [docs/02-etapa-2-plataforma.md](docs/02-etapa-2-plataforma.md))
-- [ ] Etapa 3: Pretix, CloudNativePG com backup no GCS e Valkey
-- [ ] Etapa 4: observabilidade (métricas, logs, traces, Uptime Kuma, alertas no Telegram e por e-mail)
-- [ ] Etapa 5: segurança (NetworkPolicy, Kyverno, Pod Security) e CI de validação
+- [ ] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets): escrita e validada, **não aplicada** (guia em [docs/02-etapa-2-plataforma.md](docs/02-etapa-2-plataforma.md))
+- [ ] Etapa 3: Pretix (PIX pelo meio de pagamento "Transferência bancária"), CloudNativePG com backup no GCS e Valkey
+- [ ] Etapa 4: observabilidade (métricas, logs e alertas no Telegram, com `Watchdog` para um dead man's switch externo)
+- [ ] Etapa 5: segurança (NetworkPolicy e Pod Security Admission) e CI de validação
 - [ ] Etapa 6: teste de carga (k6), experimentos de falha e fechamento
 
 ## Como rodar
