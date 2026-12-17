@@ -60,7 +60,7 @@ variable "deletion_protection" {
 variable "db_namespace" {
   description = "Namespace do Cluster do CloudNativePG (recebe acesso ao bucket de backup)"
   type        = string
-  default     = "pretix"
+  default     = "databases"
 }
 
 variable "db_cluster_name" {
