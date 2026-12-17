@@ -26,6 +26,12 @@ defaultRules:
     kubeControllerManager: false
     kubeProxy: false
     windows: false
+  # KubeCPUOvercommit avisa quando as reservas de CPU não cabem nos nós que sobram se o maior cair
+  # (N-1). Aqui a folga não fica parada: o autoscaler sobe até 4 nós e o grupo de instâncias recria
+  # a VM perdida (medido na Etapa 6: VM de volta em 129 s). Com as reservas pelo medido (banco e
+  # Pretix em 500m), o alerta ficaria disparado o tempo todo sem pedir ação nenhuma (ADR 0016).
+  disabled:
+    KubeCPUOvercommit: true
 
 windowsMonitoring:
   enabled: false
