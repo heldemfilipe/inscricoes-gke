@@ -1,0 +1,183 @@
+# Validação em cada PR e em cada push na main. Só lê o repositório: não tem credencial do GCP nem do
+# cluster, e não aplica nada. Quem aplica é o Argo CD (GitOps) e o make (Terraform).
+#
+# Actions de terceiros fixadas pelo commit (SHA), não pela tag: uma tag pode ser movida para código
+# malicioso. Ferramentas baixadas dos releases oficiais com o checksum conferido.
+name: validacao
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validacao-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TERRAFORM_VERSION: 1.17.1
+  TFLINT_VERSION: v0.65.0
+  TRIVY_VERSION: 0.76.1
+  GITLEAKS_VERSION: 8.30.1
+  KUBECONFORM_VERSION: 0.8.0
+  PROMETHEUS_VERSION: 3.9.1
+  ALERTMANAGER_VERSION: 0.35.1
+
+jobs:
+  terraform:
+    name: Terraform (fmt, validate, tflint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - run: make validate
+      - run: make lint
+        env:
+          # tflint --init baixa o plugin do Google pela API do GitHub; com token, sem limite de taxa
+          GITHUB_TOKEN: ${{ github.token }}
+
+  seguranca:
+    name: Segurança (Trivy, gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks varre o histórico inteiro, não só o último commit
+      - name: Instala Trivy e gitleaks (checksum conferido)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP"
+          f=trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz
+          curl -sfLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$f"
+          curl -sfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt" | grep " $f\$" | sha256sum -c -
+          tar -xzf "$f" -C bin trivy
+          f=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
+          curl -sfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          curl -sfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt" | grep " $f\$" | sha256sum -c -
+          tar -xzf "$f" -C bin gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Trivy (configuração insegura no Terraform e nos manifests)
+        run: make scan
+      - name: gitleaks (segredo vazado em qualquer commit)
+        run: gitleaks git --config .gitleaks.toml --redact --verbose .
+
+  kubernetes:
+    name: Kubernetes (helm e schema)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Instala kubeconform (checksum conferido)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP"
+          f=kubeconform-linux-amd64.tar.gz
+          curl -sfLO "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/$f"
+          curl -sfL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/CHECKSUMS" | grep " $f\$" | sha256sum -c -
+          tar -xzf "$f" -C bin kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Renderiza os charts próprios e os de terceiros com os nossos valores
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/render" && mkdir -p "$out"
+          # Valores que, no cluster, vêm do Terraform
+          dominio=exemplo.duckdns.org
+          v() { yq ".versoes.$1" gitops/apps/values.yaml; }
+
+          # Charts próprios: lint e render
+          helm lint gitops/apps --set repoURL=https://exemplo.invalid/repo.git,domain=$dominio,ingressIP=10.0.0.1,backupBucket=b
+          helm template root gitops/apps --set repoURL=https://exemplo.invalid/repo.git,domain=$dominio,ingressIP=10.0.0.1,backupBucket=b > "$out/apps.yaml"
+          for c in gitops/aplicacao/pretix gitops/observabilidade/alertas-e-paineis gitops/plataforma/namespaces; do
+            helm lint "$c" --set domain=$dominio,backupBucket=b
+            helm template "$(basename "$c")" "$c" --set domain=$dominio,backupBucket=b > "$out/$(basename "$c").yaml"
+          done
+          # Manifests simples, um "---" entre arquivos para não grudar o último documento de um no próximo
+          for f in gitops/plataforma/cert-manager-issuers/*.yaml gitops/plataforma/mailpit/*.yaml; do echo '---'; cat "$f"; done > "$out/manifests.yaml"
+
+          # Charts de terceiros, nas versões e com os valores do Git. Um valor com nome errado
+          # quebra aqui (os charts validam os valores com JSON Schema), e não no cluster.
+          helm repo add traefik https://traefik.github.io/charts >/dev/null
+          helm repo add jetstack https://charts.jetstack.io >/dev/null
+          helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets >/dev/null
+          helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null
+          helm repo add grafana-community https://grafana-community.github.io/helm-charts >/dev/null
+          helm repo add grafana https://grafana.github.io/helm-charts >/dev/null
+          helm repo update >/dev/null
+          r() { helm template "$1" "$2" --version "$3" -n "$4" -f "$5" "${@:6}" > "$out/$1.yaml"; }
+          r traefik traefik/traefik "$(v traefik)" services gitops/plataforma/traefik/values.yaml --set service.spec.loadBalancerIP=10.0.0.1
+          r cert-manager jetstack/cert-manager "$(v certManager)" services gitops/plataforma/cert-manager/values.yaml
+          r sealed-secrets sealed-secrets/sealed-secrets "$(v sealedSecrets)" services gitops/plataforma/sealed-secrets/values.yaml
+          r cloudnative-pg cnpg/cloudnative-pg "$(v cloudnativePg)" databases gitops/plataforma/cloudnative-pg/values.yaml
+          r plugin-barman-cloud cnpg/plugin-barman-cloud "$(v barmanCloud)" databases gitops/plataforma/plugin-barman-cloud/values.yaml
+          r kube-prometheus-stack prometheus-community/kube-prometheus-stack "$(v kubePrometheusStack)" observability gitops/observabilidade/kube-prometheus-stack/values.yaml --set "grafana.grafana\.ini.server.root_url=https://grafana.$dominio"
+          r loki grafana-community/loki "$(v loki)" observability gitops/observabilidade/loki/values.yaml
+          r alloy grafana/alloy "$(v alloy)" observability gitops/observabilidade/alloy/values.yaml
+          ls -la "$out"
+      - name: Valida contra os schemas do Kubernetes e dos CRDs
+        run: |
+          # -strict recusa campo desconhecido (erro de digitação). Os CRDs vêm do CRDs-catalog; os que
+          # não estão lá são pulados e aparecem no resumo como "skipped".
+          kubeconform -strict -summary -ignore-missing-schemas \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            "$RUNNER_TEMP/render"
+
+  alertas:
+    name: Alertas (promtool, amtool)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Instala promtool e amtool (checksum conferido)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP"
+          for t in "prometheus $PROMETHEUS_VERSION promtool" "alertmanager $ALERTMANAGER_VERSION amtool"; do
+            set -- $t
+            f=$1-$2.linux-amd64.tar.gz
+            curl -sfLO "https://github.com/prometheus/$1/releases/download/v$2/$f"
+            curl -sfL "https://github.com/prometheus/$1/releases/download/v$2/sha256sums.txt" | grep " $f\$" | sha256sum -c -
+            tar -xzf "$f" --strip-components=1 -C bin "$1-$2.linux-amd64/$3"
+          done
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Regras de alerta do projeto (PromQL)
+        run: |
+          set -euo pipefail
+          helm template x gitops/observabilidade/alertas-e-paineis --set domain=exemplo.duckdns.org \
+            | yq 'select(.kind == "PrometheusRule") | {"groups": .spec.groups}' > "$RUNNER_TEMP/regras.yaml"
+          promtool check rules "$RUNNER_TEMP/regras.yaml"
+      - name: Configuração do Alertmanager e mensagem do Telegram
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/am" && mkdir -p "$d" && cd "$d"
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null
+          helm template kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+            --version "$(yq .versoes.kubePrometheusStack "$GITHUB_WORKSPACE/gitops/apps/values.yaml")" -n observability \
+            -f "$GITHUB_WORKSPACE/gitops/observabilidade/kube-prometheus-stack/values.yaml" > kps.yaml
+          s='select(.kind == "Secret" and .metadata.name == "alertmanager-kube-prometheus-stack-alertmanager")'
+          yq "$s | .data[\"alertmanager.yaml\"]" kps.yaml | base64 -d | sed "s#/etc/alertmanager/config/\*.tmpl#'*.tmpl'#" > alertmanager.yaml
+          yq "$s | .data[\"telegram.tmpl\"]" kps.yaml | base64 -d > telegram.tmpl
+          amtool check-config alertmanager.yaml
+          amtool config routes test --config.file=alertmanager.yaml --verify.receivers=watchdog alertname=Watchdog
+          amtool config routes test --config.file=alertmanager.yaml --verify.receivers=telegram alertname=PretixForaDoAr severity=critical
+          # Um erro no template faz o Alertmanager não entregar o alerta: renderiza com um exemplo
+          cat > dados.json <<'EOF'
+          {"receiver":"telegram","status":"firing","alerts":[
+           {"status":"firing","labels":{"alertname":"PretixForaDoAr","severity":"critical","namespace":"applications","deployment":"pretix"},"annotations":{"summary":"Pretix fora do ar","description":"Teste com <tag> & e comercial"},"startsAt":"2026-12-17T13:50:00Z","endsAt":"0001-01-01T00:00:00Z"},
+           {"status":"resolved","labels":{"alertname":"BackupAtrasado","severity":"warning","namespace":"databases"},"annotations":{"summary":"Backup atrasado","description":"27 horas"},"startsAt":"2026-12-17T09:00:00Z","endsAt":"2026-12-17T10:15:00Z"}]}
+          EOF
+          amtool template render --template.glob='*.tmpl' --template.text='{{ template "telegram.inscricoes" . }}' --template.data=dados.json

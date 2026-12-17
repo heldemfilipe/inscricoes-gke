@@ -1,0 +1,69 @@
+# Regras de rede repetidas nos 4 namespaces. O Dataplane V2 do GKE (eBPF) é quem aplica.
+#
+# A lógica: tudo que não for liberado é recusado na entrada. Cada política libera uma origem.
+# Políticas se somam: um pod aceita uma conexão se QUALQUER política que o seleciona a libera.
+#
+# Saída não é limitada aqui (só no Pretix, em politicas-applications.yaml): backup no GCS,
+# Workload Identity, API do Kubernetes, Let's Encrypt e Telegram continuam funcionando.
+{{- range $ns := list "applications" "databases" "services" "observability" }}
+---
+# Padrão: nenhuma entrada
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: negar-entrada
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Pods do mesmo namespace conversam entre si (ex.: réplica do banco com o primário, Grafana com
+# Prometheus e Loki, cert-manager com o webhook dele)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-mesmo-namespace
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# Control plane: os webhooks (CNPG, cert-manager, Prometheus Operator) e o proxy da API
+# (kubectl get --raw .../proxy) chegam pelos agentes konnectivity, no kube-system
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-control-plane
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+{{- if ne $ns "observability" }}
+---
+# Coleta de métricas: só o Prometheus, vindo do observability
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-prometheus
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+{{- end }}
+{{- end }}

@@ -1,0 +1,23 @@
+# Namespaces com o nível de Pod Security, e as regras de rede. Onda -1: antes de qualquer outra
+# Application, para que todo pod já nasça com as regras valendo.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: namespaces
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/plataforma/namespaces
+    helm:
+      releaseName: namespaces
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  {{- include "apps.syncPolicy" . | nindent 2 }}

@@ -255,6 +255,9 @@ kube-state-metrics:
       memory: 256Mi
 
 prometheus-node-exporter:
+  # Namespace próprio, privileged: o node-exporter lê o nó (rede, processos e pastas do host), o que
+  # o Pod Security restricted do observability recusaria (gitops/plataforma/namespaces)
+  namespaceOverride: observability-nodes
   resources:
     requests:
       cpu: 20m

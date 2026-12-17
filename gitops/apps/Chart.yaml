@@ -2,4 +2,4 @@ apiVersion: v2
 name: apps
 description: Applications filhas da root (app-of-apps). Cada template é uma Application do Argo CD.
 type: application
-version: 0.3.0
+version: 0.4.0
