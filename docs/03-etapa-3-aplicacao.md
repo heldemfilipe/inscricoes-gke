@@ -96,13 +96,13 @@ As Applications da Etapa 2 (`traefik.yaml`, `cert-manager.yaml`, `cert-manager-i
 
 **Configuração do Pretix (`_helpers.tpl`):** o Pretix lê `PRETIX_<SEÇÃO>_<CHAVE>` como se fosse o `pretix.cfg`.
 
-| Variável                                  | Por quê                                                                                                        |
-|-------------------------------------------|----------------------------------------------------------------------------------------------------------------|
-| `PRETIX_PRETIX_URL`                       | Endereço público. Também define a origem aceita contra CSRF                                                    |
-| `..._TRUST_X_FORWARDED_FOR` / `_PROTO`    | O TLS termina no Traefik, que envia o IP real e o `https`. Sem isso, o Pretix acharia que o acesso foi em HTTP |
-| `PRETIX_LOCALE_*`, `..._ALLOW_INCUBATING` | Português do Brasil e horário de Brasília. A tradução pt-BR ainda é "em incubação" no Pretix                   |
-| `PRETIX_DATABASE_*`                       | Banco em `pretix-db-rw.databases`, o Service que sempre aponta para o primário. A senha vem do Secret          |
-| `PRETIX_REDIS_*`, `PRETIX_CELERY_*`       | Valkey: cache no banco 0, fila no 1 e resultados no 2                                                          |
+| Variável                               | Por quê                                                                                                                               |
+|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| `PRETIX_PRETIX_URL`                    | Endereço público. Também define a origem aceita contra CSRF                                                                           |
+| `..._TRUST_X_FORWARDED_FOR` / `_PROTO` | O TLS termina no Traefik, que envia o IP real e o `https`. Sem isso, o Pretix acharia que o acesso foi em HTTP                        |
+| `PRETIX_LOCALE_*`                      | Português (de Portugal) e horário de Brasília. O pt-BR ainda é "em incubação" no Pretix, e a imagem oficial não traz os arquivos dele |
+| `PRETIX_DATABASE_*`                    | Banco em `pretix-db-rw.databases`, o Service que sempre aponta para o primário. A senha vem do Secret                                 |
+| `PRETIX_REDIS_*`, `PRETIX_CELERY_*`    | Valkey: cache no banco 0, fila no 1 e resultados no 2                                                                                 |
 
 A chave secreta do Django não é configurada: o Pretix a gera no primeiro start e a guarda em `/data/.secret`, no disco.
 
@@ -170,11 +170,12 @@ kubectl delete namespace traefik cert-manager
 
 ## O que o primeiro apply real mostrou
 
-| Sintoma                                                               | Causa                                                                                                                                                                               | Correção                                                                                           |
-|-----------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
-| Certificado `pretix` com a ordem `invalid` e `Timeout during connect` | O Traefik foi recriado em `services`, e o Let's Encrypt testou antes de o Load Balancer novo aceitar conexões. A checagem do cert-manager passa por dentro do cluster e não percebe | `kubectl -n applications delete certificate pretix`: o Argo CD recria, e a emissão sai em segundos |
-| `relation ... does not exist` nos logs, pod em 1/2                    | O contêiner tentou migrar antes de o banco existir (`Connection refused`). O entrypoint da imagem ignora a falha e sobe a web sem tabelas                                           | initContainer `migrate`, que falha e tenta de novo até o banco responder                           |
-| `Bad Request: /healthcheck/` a cada 10 s, pod nunca fica pronto       | O kubelet chama pelo IP do pod, e o Pretix só aceita o próprio domínio                                                                                                              | Cabeçalho `Host` nos probes                                                                        |
+| Sintoma                                                                                                   | Causa                                                                                                                                                                               | Correção                                                                                           |
+|-----------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| Certificado `pretix` com a ordem `invalid` e `Timeout during connect`                                     | O Traefik foi recriado em `services`, e o Let's Encrypt testou antes de o Load Balancer novo aceitar conexões. A checagem do cert-manager passa por dentro do cluster e não percebe | `kubectl -n applications delete certificate pretix`: o Argo CD recria, e a emissão sai em segundos |
+| `relation ... does not exist` nos logs, pod em 1/2                                                        | O contêiner tentou migrar antes de o banco existir (`Connection refused`). O entrypoint da imagem ignora a falha e sobe a web sem tabelas                                           | initContainer `migrate`, que falha e tenta de novo até o banco responder                           |
+| `Bad Request: /healthcheck/` a cada 10 s, pod nunca fica pronto                                           | O kubelet chama pelo IP do pod, e o Pretix só aceita o próprio domínio                                                                                                              | Cabeçalho `Host` nos probes                                                                        |
+| "Erro interno do servidor" no painel; `Missing staticfiles manifest entry for 'jsi18n/pt-br/djangojs.js'` | A tradução pt-BR é "em incubação", e a imagem oficial não gera os arquivos estáticos dela                                                                                           | Idioma padrão `pt-pt`, que vem pronto na imagem                                                    |
 
 O backup, ao contrário, funcionou de primeira. O `ScheduledBackup` com `immediate: true` gravou o primeiro backup no bucket alguns segundos depois de o banco subir, o que prova o Workload Identity.
 

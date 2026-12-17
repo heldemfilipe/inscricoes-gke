@@ -27,4 +27,5 @@ No GKE, um disco comum (Persistent Disk, `ReadWriteOnce`) só monta em um nó po
 - **Escala vertical:** para o pico da abertura das inscrições, aumenta-se CPU e o número de processos do gunicorn (`pretix.workers`), não o número de pods. O teste de carga da Etapa 6 mede até onde isso vai.
 - **Exceções do Trivy registradas** (`.trivyignore.yaml`) para o contêiner web: escalada de privilégio, root, sistema de arquivos gravável e porta 80. O contêiner `cron` roda sem root e sem escalada.
 - **Senha padrão do admin:** a primeira migração cria `admin@localhost` com a senha `admin`. Trocar a senha logo após o deploy é passo obrigatório do guia.
-- **Próximo passo:** uma imagem própria sem root, que destrava `restricted`, várias réplicas da web e o fim das exceções.
+- **Idioma:** o painel e a loja ficam em português de Portugal. A imagem oficial não traz os arquivos da tradução pt-BR, que o Pretix ainda marca como "em incubação".
+- **Próximo passo:** uma imagem própria sem root, que destrava `restricted`, várias réplicas da web, a tradução pt-BR e o fim das exceções.
