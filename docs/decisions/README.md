@@ -19,3 +19,4 @@ Cada decisão tem um arquivo próprio: o contexto, o que foi escolhido, as alter
 | [0013](0013-email-de-teste-mailpit.md)        | E-mail do Pretix para um servidor de teste (Mailpit)                            | aceita |
 | [0014](0014-desligamento-noturno.md)          | Desligamento noturno dos nós (22h00 às 06h30)                                   | aceita |
 | [0015](0015-pod-security-networkpolicy-ci.md) | Pod Security, NetworkPolicy e CI de validação                                   | aceita |
+| [0016](0016-testes-de-carga-e-falha.md)       | Teste de carga e experimentos de falha no cluster de verdade                    | aceita |
