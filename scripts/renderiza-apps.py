@@ -19,10 +19,12 @@ Só biblioteca padrão e o helm. Para ler YAML usa o PyYAML se existir; senão, 
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -37,11 +39,26 @@ VALORES_TERRAFORM = {
 }
 
 
-def helm(*args):
-    r = subprocess.run(["helm", *args], capture_output=True, text=True, encoding="utf-8")
-    if r.returncode != 0:
+# Falhas de rede ao baixar um chart (504 do GitHub Releases, conexão caída): passam sozinhas.
+# Só essas são repetidas; erro de valor ou de template falha na hora.
+FALHA_DE_REDE = re.compile(
+    r"failed to fetch|cannot be reached|timed? ?out|Time-out|connection (reset|refused)|"
+    r"unexpected EOF|TLS handshake|no such host|50[0234] ",
+    re.IGNORECASE,
+)
+
+
+def helm(*args, tentativas=1):
+    for tentativa in range(1, tentativas + 1):
+        r = subprocess.run(["helm", *args], capture_output=True, text=True, encoding="utf-8")
+        if r.returncode == 0:
+            return r.stdout
+        if tentativa < tentativas and FALHA_DE_REDE.search(r.stderr):
+            espera = 5 * 2 ** (tentativa - 1)
+            print(f"  falha de rede, nova tentativa em {espera} s: {r.stderr.strip()}", file=sys.stderr)
+            time.sleep(espera)
+            continue
         sys.exit(f"helm {' '.join(args)}\n{r.stderr}")
-    return r.stdout
 
 
 def documentos(texto):
@@ -75,7 +92,7 @@ def renderiza(app, tmp):
         for vf in h.get("valueFiles", []):
             valores += ["-f", str(RAIZ / vf.removeprefix("$values/"))]
         return helm("template", release, fonte["chart"], "--repo", fonte["repoURL"],
-                    "--version", str(fonte["targetRevision"]), "-n", destino, *valores)
+                    "--version", str(fonte["targetRevision"]), "-n", destino, *valores, tentativas=4)
 
     pasta = RAIZ / fonte["path"]
     if (pasta / "Chart.yaml").exists():
@@ -93,6 +110,10 @@ def main():
     (SAIDA / "apps.yaml").write_text(raiz, encoding="utf-8")
 
     with tempfile.TemporaryDirectory() as tmp:
+        # Lista de repositórios do Helm vazia e só deste render: um repositório velho ou sem cache
+        # na máquina de quem roda faria o "helm template --repo" falhar
+        os.environ["HELM_REPOSITORY_CONFIG"] = os.path.join(tmp, "repositories.yaml")
+        os.environ.setdefault("HELM_REPOSITORY_CACHE", os.path.join(tmp, "cache"))
         for app in documentos(raiz):
             if app.get("kind") != "Application":
                 continue
