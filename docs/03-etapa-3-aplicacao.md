@@ -86,10 +86,11 @@ As Applications da Etapa 2 (`traefik.yaml`, `cert-manager.yaml`, `cert-manager-i
 
 **`pretix.yaml`:** decisão em [0011](decisions/0011-pretix-em-um-pod.md).
 - **1 réplica, estratégia `Recreate`:** a web e o worker precisam ver a mesma `/data`, e o disco do GKE só monta em um nó por vez.
+- **initContainer `migrate`:** roda as migrações do banco antes de tudo. Se o banco ainda não responde, ele falha e o Kubernetes tenta de novo, até as tabelas estarem prontas.
 - **Contêiner `pretix`** em modo `all` (nginx, gunicorn e worker Celery):
-  - na subida, roda as migrações do banco;
-  - o `startupProbe` dá até 10 minutos para a primeira subida, que cria todas as tabelas;
-  - o `readinessProbe` usa `/healthcheck/`, que consulta o banco e o cache.
+  - não migra (`AUTOMIGRATE=skip`), porque o initContainer já fez isso;
+  - o `readinessProbe` usa `/healthcheck/`, que consulta o banco e o cache;
+  - os probes mandam o cabeçalho `Host` com o domínio público. O Pretix responde 400 a qualquer outro domínio, e o kubelet chama pelo IP do pod.
 - **Contêiner `cron`:** roda `pretix cron` a cada 5 minutos (expira pedidos não pagos, libera vagas e anda a fila de espera). Sem root e sem escalada de privilégio.
 - **`fsGroup: 15371`:** o disco novo vem com dono root, e isso deixa o usuário do Pretix gravar nele.
 
@@ -166,6 +167,16 @@ kubectl -n applications delete certificate pretix   # o Argo CD recria na hora
 ```bash
 kubectl delete namespace traefik cert-manager
 ```
+
+## O que o primeiro apply real mostrou
+
+| Sintoma                                                               | Causa                                                                                                                                                                               | Correção                                                                                           |
+|-----------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| Certificado `pretix` com a ordem `invalid` e `Timeout during connect` | O Traefik foi recriado em `services`, e o Let's Encrypt testou antes de o Load Balancer novo aceitar conexões. A checagem do cert-manager passa por dentro do cluster e não percebe | `kubectl -n applications delete certificate pretix`: o Argo CD recria, e a emissão sai em segundos |
+| `relation ... does not exist` nos logs, pod em 1/2                    | O contêiner tentou migrar antes de o banco existir (`Connection refused`). O entrypoint da imagem ignora a falha e sobe a web sem tabelas                                           | initContainer `migrate`, que falha e tenta de novo até o banco responder                           |
+| `Bad Request: /healthcheck/` a cada 10 s, pod nunca fica pronto       | O kubelet chama pelo IP do pod, e o Pretix só aceita o próprio domínio                                                                                                              | Cabeçalho `Host` nos probes                                                                        |
+
+O backup, ao contrário, funcionou de primeira. O `ScheduledBackup` com `immediate: true` gravou o primeiro backup no bucket alguns segundos depois de o banco subir, o que prova o Workload Identity.
 
 ## Configurar o primeiro retiro (no painel do Pretix)
 
