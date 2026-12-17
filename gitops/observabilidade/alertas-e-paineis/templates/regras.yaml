@@ -4,6 +4,7 @@
 # O Traefik nomeia o serviço do Pretix como "applications-pretix-<hash>@kubernetescrd" (o hash
 # muda com a rota), por isso o filtro usa expressão regular.
 {{- $pretix := `service=~"applications-pretix-.*"` }}
+{{- $pretixRouter := `router=~"applications-pretix-.*"` }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -22,24 +23,28 @@ spec:
             summary: "Pretix fora do ar"
             description: "Nenhuma réplica do Pretix pronta há {{ .Values.alertas.pretixForaDoAr }}. Inscrições paradas."
 
+        # Olha o router, e não o serviço: sem pod do Pretix, o Traefik responde 503 no router e a
+        # métrica do serviço fica sem nada. O 499 (o usuário desistiu de esperar) também conta: na
+        # carga de 100 usuários, as falhas apareceram como 499, e não como 5xx (Etapa 6).
         - alert: PretixErros5xx
           expr: |
-            sum(rate(traefik_service_requests_total{ {{- $pretix }}, code=~"5.."}[5m]))
-              / sum(rate(traefik_service_requests_total{ {{- $pretix }}}[5m]))
+            sum(rate(traefik_router_requests_total{ {{- $pretixRouter }}, code=~"5..|499"}[2m]))
+              / sum(rate(traefik_router_requests_total{ {{- $pretixRouter }}}[2m]))
               > {{ .Values.alertas.erros5xx }}
-          for: 5m
+          for: 2m
           labels:
-            severity: warning
+            severity: critical
           annotations:
-            summary: "Pretix com muitos erros 5xx"
-            description: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} das respostas do Pretix são erro de servidor nos últimos 5 minutos."
+            summary: "Pretix com muitos erros"
+            description: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} das requisições ao Pretix falharam (5xx ou usuário desistiu) nos últimos 2 minutos."
 
         - alert: PretixLento
           expr: |
             histogram_quantile(0.95,
               sum by (le) (rate(traefik_service_request_duration_seconds_bucket{ {{- $pretix }}}[5m])))
               > {{ .Values.alertas.latenciaP95 }}
-          for: 10m
+          # 3 min, e não 10: a abertura das inscrições é um pico de poucos minutos (Etapa 6)
+          for: 3m
           labels:
             severity: warning
           annotations:
