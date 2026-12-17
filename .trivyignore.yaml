@@ -58,6 +58,7 @@ misconfigurations:
   - id: KSV-0125
     paths:
       - "**/aplicacao/pretix/templates/*.yaml"
+      - "**/plataforma/mailpit/*.yaml"
     statement: >-
-      Imagens oficiais dos próprios projetos no Docker Hub (pretix/standalone e valkey/valkey), com a
-      versão fixada. A regra só aceita registries de uma lista fixa (GCR, ECR...), sem o Docker Hub.
+      Imagens oficiais dos próprios projetos no Docker Hub (pretix/standalone, valkey/valkey e
+      axllent/mailpit), com a versão fixada. A regra só aceita registries de uma lista fixa (GCR, ECR...), sem o Docker Hub.

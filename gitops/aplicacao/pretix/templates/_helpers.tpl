@@ -13,6 +13,13 @@ Usada pelos dois contêineres do pod (web e cron).
   value: "Inscrições"
 - name: PRETIX_PRETIX_CURRENCY
   value: BRL
+# E-mail: vai para o Mailpit (servidor de teste, em services), que guarda e mostra sem entregar
+- name: PRETIX_MAIL_HOST
+  value: {{ .Values.email.host | quote }}
+- name: PRETIX_MAIL_PORT
+  value: {{ .Values.email.port | quote }}
+- name: PRETIX_MAIL_FROM
+  value: "{{ .Values.email.remetente }}@{{ .Values.domain }}"
 # O Traefik vê o IP real (externalTrafficPolicy Local) e o manda em X-Forwarded-For; o TLS termina
 # nele, então o Pretix precisa confiar no X-Forwarded-Proto para saber que o acesso foi em HTTPS.
 - name: PRETIX_PRETIX_TRUST_X_FORWARDED_FOR
