@@ -1,0 +1,22 @@
+# Os painéis do Grafana: um ConfigMap por arquivo de dashboards/. O sidecar do Grafana lê qualquer
+# ConfigMap com o label grafana_dashboard e o carrega como painel, na pasta "Inscrições".
+#
+# O JSON fica em arquivo próprio para abrir, comparar e importar direto no Grafana: edite o painel
+# na tela, exporte o JSON (Share → Export) e substitua o arquivo.
+#   dashboards/inscricoes.json → painel-inscricoes (também é a tela inicial do Grafana)
+#   dashboards/recursos.json   → painel-recursos
+{{- range $arquivo, $_ := .Files.Glob "dashboards/*.json" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: painel-{{ base $arquivo | trimSuffix ".json" }}
+  namespace: observability
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Inscrições
+data:
+  {{ base $arquivo }}: |-
+{{ $.Files.Get $arquivo | trim | indent 4 }}
+{{- end }}
