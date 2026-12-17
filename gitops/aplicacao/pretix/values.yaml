@@ -15,7 +15,8 @@ pretix:
   workers: 3
   resources:
     requests:
-      cpu: 250m
+      # Medido na carga de 100 usuários (Etapa 6): ~1 CPU
+      cpu: "1"
       memory: 1Gi
     # 3 processos web (gunicorn, ~330 MiB cada) e 2 de tarefas (Celery, ~265 MiB cada): com 1,5 GiB
     # chegou a 1,4 GiB e foi morto uma vez por falta de memória (OOMKilled), visto no painel Recursos
@@ -28,7 +29,8 @@ banco:
   retencaoBackup: 14d       # igual à regra de ciclo de vida do bucket (terraform/infra/backup.tf)
   resources:
     requests:
-      cpu: 100m
+      # Medido na carga de 100 usuários (Etapa 6): o primário chegou a 1,2 CPU
+      cpu: 500m
       memory: 256Mi
     limits:
       memory: 512Mi
