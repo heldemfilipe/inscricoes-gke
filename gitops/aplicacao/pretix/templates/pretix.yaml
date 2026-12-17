@@ -38,31 +38,66 @@ spec:
         fsGroup: 15371
         seccompProfile:
           type: RuntimeDefault
+      # Migrações antes de tudo. O entrypoint da imagem ignora a falha do "migrate" e sobe a web mesmo
+      # sem tabelas (aconteceu na primeira subida, com o banco ainda iniciando). Num initContainer, a
+      # falha faz o Kubernetes tentar de novo até o banco responder, e a web só sobe com as tabelas prontas.
+      initContainers:
+        - name: migrate
+          image: {{ .Values.pretix.image }}
+          # Com AUTOMIGRATE=skip o entrypoint não roda a migração "embutida"; o argumento roda a de verdade
+          args: [migrate]
+          env:
+            {{- include "pretix.env" . | nindent 12 }}
+            - name: AUTOMIGRATE
+              value: skip
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 15371
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          volumeMounts:
+            - name: dados
+              mountPath: /data
       containers:
         - name: pretix
           image: {{ .Values.pretix.image }}
-          # O próprio contêiner roda "migrate" ao iniciar (AUTOMIGRATE padrão). Com uma réplica só, não
-          # há duas migrações ao mesmo tempo.
           args: [all]
           env:
             {{- include "pretix.env" . | nindent 12 }}
+            # A migração já rodou no initContainer
+            - name: AUTOMIGRATE
+              value: skip
             - name: NUM_WORKERS
               value: {{ .Values.pretix.workers | quote }}
           ports:
             - name: http
               containerPort: 80
-          # A primeira subida cria todas as tabelas: pode levar alguns minutos
+          # O Pretix responde 400 para domínio desconhecido, e o kubelet chama pelo IP do pod: o
+          # cabeçalho Host leva o domínio público.
           startupProbe:
             httpGet:
               path: /healthcheck/
               port: http
-            periodSeconds: 10
-            failureThreshold: 60
+              httpHeaders:
+                - name: Host
+                  value: "{{ .Values.pretix.host }}.{{ .Values.domain }}"
+            periodSeconds: 5
+            failureThreshold: 24
           # /healthcheck/ consulta o banco e o cache
           readinessProbe:
             httpGet:
               path: /healthcheck/
               port: http
+              httpHeaders:
+                - name: Host
+                  value: "{{ .Values.pretix.host }}.{{ .Values.domain }}"
             periodSeconds: 15
             timeoutSeconds: 5
           livenessProbe:
