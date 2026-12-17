@@ -15,13 +15,24 @@ import { Rate, Trend } from 'k6/metrics';
 const URL = __ENV.URL;
 if (!URL) throw new Error('Defina URL, por exemplo: -e URL=https://inscricoes.exemplo.org/igreja-teste/retiro-2027');
 
+// Timeout curto: durante uma falha, o usuário desiste antes dos 60 s padrão do k6
+const TIMEOUT = '15s';
+
 const carrinhoOk = new Rate('carrinho_ok');
 const tempoCarrinho = new Trend('tempo_carrinho', true);
+
+// PERFIL=continuo: carga constante e menor (USUARIOS, padrão 20, por DURACAO, padrão 15m), para
+// medir quanto tempo o site fica fora durante os experimentos de falha
+const continuo = {
+  executor: 'constant-vus',
+  vus: Number(__ENV.USUARIOS || 20),
+  duration: __ENV.DURACAO || '15m',
+};
 
 export const options = {
   // O cookie de sessão vale para o usuário virtual inteiro: um carrinho por usuário, não por volta
   noCookiesReset: true,
-  scenarios: {
+  scenarios: __ENV.PERFIL === 'continuo' ? { continuo } : {
     abertura: {
       executor: 'ramping-vus',
       stages: [
@@ -42,15 +53,15 @@ export const options = {
 };
 
 function csrf(res) {
-  const m = res.body.match(/name="csrfmiddlewaretoken" value="([^"]+)"/);
+  const m = (res.body || '').match(/name="csrfmiddlewaretoken" value="([^"]+)"/);
   return m ? m[1] : null;
 }
 
 export default function () {
   // 1. Página do evento
-  const pagina = http.get(`${URL}/`, { tags: { pagina: 'evento' } });
+  const pagina = http.get(`${URL}/`, { tags: { pagina: 'evento' }, timeout: TIMEOUT });
   const token = csrf(pagina);
-  const item = (pagina.body.match(/name="item_(\d+)"/) || [])[1];
+  const item = ((pagina.body || '').match(/name="item_(\d+)"/) || [])[1];
   if (!check(pagina, { 'evento: 200': (r) => r.status === 200, 'evento: tem produto': () => !!token && !!item })) {
     carrinhoOk.add(false);
     sleep(1);
@@ -61,19 +72,19 @@ export default function () {
   // 2. Põe 1 inscrição no carrinho. O Pretix processa numa tarefa em segundo plano (Celery, fila
   // no Valkey) e responde com uma página de espera até a tarefa terminar.
   const inicio = Date.now();
-  const params = { headers: { Referer: `${URL}/` }, tags: { pagina: 'carrinho' } };
+  const params = { headers: { Referer: `${URL}/` }, tags: { pagina: 'carrinho' }, timeout: TIMEOUT };
   let res = http.post(`${URL}/cart/add`, { csrfmiddlewaretoken: token, [`item_${item}`]: '1' }, params);
   for (let i = 0; i < 20 && res.status === 200 && res.url.includes('async_id'); i++) {
     sleep(0.5);
     res = http.get(res.url, params);
   }
-  const ok = res.status === 200 && !res.url.includes('async_id') && res.body.includes('cart-row');
+  const ok = res.status === 200 && !res.url.includes('async_id') && (res.body || '').includes('cart-row');
   carrinhoOk.add(ok);
   tempoCarrinho.add(Date.now() - inicio);
   check(res, { 'carrinho: inscrição reservada': () => ok });
 
   // 3. Esvazia o carrinho: a vaga volta para a quota
   const t2 = csrf(res);
-  if (t2) http.post(`${URL}/cart/clear`, { csrfmiddlewaretoken: t2 }, { headers: { Referer: `${URL}/` }, tags: { pagina: 'limpar' } });
+  if (t2) http.post(`${URL}/cart/clear`, { csrfmiddlewaretoken: t2 }, { headers: { Referer: `${URL}/` }, tags: { pagina: 'limpar' }, timeout: TIMEOUT });
   sleep(Math.random() * 3 + 2);
 }
