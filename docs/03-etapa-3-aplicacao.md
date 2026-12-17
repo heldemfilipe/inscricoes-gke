@@ -186,3 +186,7 @@ O backup, ao contrário, funcionou de primeira. O `ScheduledBackup` com `immedia
 3. **Cotas:** a lotação do alojamento. É ela que impede vender mais vaga do que existe.
 4. **Pagamento** → **Transferência bancária:** chave PIX e nome do recebedor nas instruções ([0009](decisions/0009-escopo-simplificado.md)). O pedido fica *pendente* e a vaga, reservada. A equipe confere o extrato e marca como pago em **Pedidos**.
 5. **Fila de espera:** ligada, para quando a cota acabar.
+
+## Próximo passo: um evento de teste
+
+Para demonstrar o fluxo de inscrição e pagamento por PIX, siga o [tutorial do evento de teste](tutorial-evento-de-teste.md).
