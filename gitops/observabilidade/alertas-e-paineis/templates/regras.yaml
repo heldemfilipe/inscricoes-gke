@@ -14,8 +14,10 @@ spec:
   groups:
     - name: inscricoes.pretix
       rules:
+        # O "max by" guarda só namespace e deployment. Sem ele, o alerta herda os labels de quem coleta
+        # a métrica (o pod do kube-state-metrics), e a mensagem do Telegram apontava para ele.
         - alert: PretixForaDoAr
-          expr: kube_deployment_status_replicas_available{namespace="applications", deployment="pretix"} < 1
+          expr: max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="applications", deployment="pretix"}) < 1
           for: {{ .Values.alertas.pretixForaDoAr }}
           labels:
             severity: critical
@@ -76,9 +78,10 @@ spec:
         # Este avisa antes, em português, e aponta o que fazer.
         - alert: BancoDiscoCheio
           expr: |
-            kubelet_volume_stats_used_bytes{namespace="databases", persistentvolumeclaim=~"pretix-db-.*"}
-              / kubelet_volume_stats_capacity_bytes{namespace="databases", persistentvolumeclaim=~"pretix-db-.*"}
-              > {{ .Values.alertas.bancoDiscoMax }}
+            max by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_used_bytes{namespace="databases", persistentvolumeclaim=~"pretix-db-.*"}
+                / kubelet_volume_stats_capacity_bytes{namespace="databases", persistentvolumeclaim=~"pretix-db-.*"}
+            ) > {{ .Values.alertas.bancoDiscoMax }}
           for: 15m
           labels:
             severity: warning
@@ -106,7 +109,12 @@ spec:
     - name: inscricoes.certificados
       rules:
         - alert: CertificadoVencendo
-          expr: (certmanager_certificate_expiration_timestamp_seconds - time()) / 86400 < {{ .Values.alertas.certificadoDias }}
+          # O namespace do certificado vem em exported_namespace ("namespace" é o do cert-manager)
+          expr: |
+            label_replace(
+              min by (exported_namespace, name) (certmanager_certificate_expiration_timestamp_seconds - time()) / 86400,
+              "namespace", "$1", "exported_namespace", "(.*)"
+            ) < {{ .Values.alertas.certificadoDias }}
           for: 1h
           labels:
             severity: warning
@@ -115,7 +123,11 @@ spec:
             description: "Vence em {{ "{{" }} $value | printf \"%.0f\" {{ "}}" }} dias. A renovação automática deveria ter acontecido com 30."
 
         - alert: CertificadoNaoPronto
-          expr: certmanager_certificate_ready_status{condition="False"} == 1
+          expr: |
+            label_replace(
+              max by (exported_namespace, name) (certmanager_certificate_ready_status{condition="False"}),
+              "namespace", "$1", "exported_namespace", "(.*)"
+            ) == 1
           for: 15m
           labels:
             severity: warning

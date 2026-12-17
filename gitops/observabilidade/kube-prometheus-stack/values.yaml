@@ -154,7 +154,7 @@ alertmanager:
       <b>{{ template "esc" (or .Annotations.summary .Labels.alertname) }}</b>
       {{ with .Annotations.description }}{{ template "esc" . }}
       {{ end }}
-      📍 {{ or .Labels.namespace "cluster" }}{{ with or .Labels.pod .Labels.deployment .Labels.statefulset .Labels.daemonset .Labels.service .Labels.name }} › {{ . }}{{ end }}
+      📍 {{ or .Labels.namespace "cluster" }}{{ with or .Labels.deployment .Labels.statefulset .Labels.daemonset .Labels.persistentvolumeclaim .Labels.pod .Labels.name .Labels.service }} › {{ . }}{{ end }}
       🕒 {{ if eq .Status "resolved" }}{{ template "hora" .StartsAt }} até {{ template "hora" .EndsAt }} (durou {{ (.EndsAt.Sub .StartsAt).Truncate 60000000000 }}){{ else }}desde {{ template "hora" .StartsAt }}{{ end }}, horário de Brasília
       {{ with .Annotations.runbook_url }}📖 <a href="{{ . }}">Como resolver</a>
       {{ end }}🏷 <code>{{ .Labels.alertname }}</code>
