@@ -19,13 +19,13 @@ Usada pelos dois contêineres do pod (web e cron).
   value: "true"
 - name: PRETIX_PRETIX_TRUST_X_FORWARDED_PROTO
   value: "true"
+# Português de Portugal: a tradução pt-BR ainda é "em incubação" no Pretix, e a imagem oficial não
+# gera os arquivos estáticos dela (liberar pt-br derrubava as páginas com "Missing staticfiles manifest
+# entry for 'jsi18n/pt-br/djangojs.js'"). pt-BR fica para a imagem própria (docs/decisions/0011).
 - name: PRETIX_LOCALE_DEFAULT
-  value: pt-br
+  value: pt-pt
 - name: PRETIX_LOCALE_TIMEZONE
   value: America/Sao_Paulo
-# A tradução pt-BR ainda é marcada como "em incubação" no Pretix e fica escondida sem esta opção
-- name: PRETIX_LANGUAGES_ALLOW_INCUBATING
-  value: pt-br
 - name: PRETIX_DATABASE_BACKEND
   value: postgresql
 - name: PRETIX_DATABASE_NAME
