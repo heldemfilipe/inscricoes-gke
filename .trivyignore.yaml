@@ -23,3 +23,41 @@ misconfigurations:
       Sem "usage logs" nos buckets: exigiriam um terceiro bucket só para logs. As mudanças de
       permissão e de configuração já ficam nos Cloud Audit Logs (Admin Activity, sempre ligados).
       Em produção também seriam ligados os Data Access logs do GCS.
+
+  # Imagem oficial do Pretix (pretix/standalone): o entrypoint sobe o supervisord com sudo, e o
+  # supervisord roda o nginx como root na porta 80 e grava em /var e /tmp. Fechar isso exige imagem
+  # própria (próximo passo). O contêiner cron do mesmo pod já roda sem root e sem escalada.
+  - id: KSV-0001
+    paths:
+      - "**/aplicacao/pretix/templates/pretix.yaml"
+    statement: >-
+      O contêiner web do Pretix precisa de escalada de privilégio: o entrypoint usa sudo para subir o
+      supervisord. O namespace applications fica em Pod Security "baseline", que permite isso.
+
+  - id: KSV-0012
+    paths:
+      - "**/aplicacao/pretix/templates/pretix.yaml"
+    statement: >-
+      O processo principal do contêiner web do Pretix (supervisord e nginx) roda como root por desenho
+      da imagem oficial. A aplicação (gunicorn e celery) roda como o usuário pretixuser (15371).
+
+  - id: KSV-0014
+    paths:
+      - "**/aplicacao/pretix/templates/pretix.yaml"
+    statement: >-
+      A imagem oficial do Pretix grava em várias pastas do sistema (nginx, supervisord, /tmp, cache de
+      assets). Sistema de arquivos somente leitura exigiria mapear todas elas, ou uma imagem própria.
+
+  - id: KSV-0117
+    paths:
+      - "**/aplicacao/pretix/templates/pretix.yaml"
+    statement: >-
+      O nginx da imagem oficial do Pretix escuta na porta 80. A porta só é acessível dentro do cluster:
+      quem fala com a internet é o Traefik.
+
+  - id: KSV-0125
+    paths:
+      - "**/aplicacao/pretix/templates/*.yaml"
+    statement: >-
+      Imagens oficiais dos próprios projetos no Docker Hub (pretix/standalone e valkey/valkey), com a
+      versão fixada. A regra só aceita registries de uma lista fixa (GCR, ECR...), sem o Docker Hub.
