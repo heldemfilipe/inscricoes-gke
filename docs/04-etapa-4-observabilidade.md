@@ -92,7 +92,7 @@ O kube-prometheus-stack fica na onda 1 porque o webhook do operador usa um certi
 | Configuração                                                                 | Por quê                                                                                                                                                                                                 |
 |------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `kubeEtcd`, `kubeScheduler`, `kubeControllerManager`, `kubeProxy` desligados | O control plane é do Google e não deixa coletar. O Dataplane V2 (eBPF) não tem kube-proxy                                                                                                               |
-| `kubeDns` ligado, `coreDns` desligado                                        | O GKE usa o kube-dns                                                                                                                                                                                    |
+| `kubeDns` e `coreDns` desligados                                             | O GKE usa o kube-dns, que não expõe mais as portas de métrica                                                                                                                                           |
 | `admissionWebhooks.certManager`                                              | O certificado do webhook vem do cert-manager, sem os Jobs de hook do Helm, que são frágeis com Argo CD                                                                                                  |
 | `*SelectorNilUsesHelmValues: false`                                          | O Prometheus lê PodMonitor e PrometheusRule de qualquer namespace, sem exigir o label do release                                                                                                        |
 | `retention: 7d`, `retentionSize: 8GB`, disco de 10 Gi                        | O que vier primeiro                                                                                                                                                                                     |
@@ -124,6 +124,7 @@ O kube-prometheus-stack fica na onda 1 porque o webhook do operador usa um certi
 | `templates/coleta.yaml`                | PodMonitors `traefik`, `cert-manager` e `pretix-db`: o que o Prometheus coleta além do padrão      |
 | `templates/regras.yaml`                | PrometheusRule `inscricoes-alertas`                                                                |
 | `templates/painel.yaml`                | ConfigMap `painel-inscricoes`, o painel "Inscrições" (veja abaixo)                                 |
+| `templates/painel-recursos.yaml`       | ConfigMap `painel-recursos`, o painel "Recursos (CPU e memória)" (veja abaixo)                     |
 | `templates/rota.yaml`                  | Certificado e rota HTTPS do Grafana                                                                |
 | `templates/senha-grafana.yaml`         | Senha do admin, selada. **Gerado pelo `make seal-grafana`**                                        |
 | `templates/segredos-alertmanager.yaml` | Token e chat_id do Telegram e URL do healthchecks.io, selados. **Gerado pelo `make seal-alertas`** |
@@ -134,6 +135,55 @@ O kube-prometheus-stack fica na onda 1 porque o webhook do operador usa um certi
 1. **Pretix:** no ar ou fora, requisições por segundo, % de erros 5xx, latência p95, e os gráficos de requisições por código e de latência p50/p95/p99.
 2. **Banco e backup:** instâncias no ar, réplicas conectadas, idade do último backup, atraso da réplica e conexões.
 3. **Logs:** as linhas com `ERROR` ou `Traceback` do Pretix, direto do Loki.
+
+**O painel "Recursos (CPU e memória)"**, com um filtro de namespace no topo (um, vários ou todos), em 4 faixas:
+1. **Nós:** CPU e RAM do cluster em %, RAM usada e total, e CPU e RAM por nó.
+2. **Por namespace:** CPU e memória somadas de todos os pods de cada namespace.
+3. **Por deployment:** CPU e memória somadas das réplicas de cada Deployment, StatefulSet, DaemonSet e do banco (Cluster do CNPG).
+4. **Por pod:** CPU e memória de cada pod, e duas barras com os 15 que estão mais perto do limite de memória (risco de OOMKilled) e mais acima da CPU reservada.
+
+As contas usam as regras pré-calculadas do kube-prometheus-stack, as mesmas dos painéis prontos do chart.
+
+**Acesso:**
+- O "Inscrições" é a **tela inicial** do Grafana.
+- Os dois painéis têm botões no topo para ir de um ao outro.
+- O menu **Kubernetes (painéis prontos)** leva aos cerca de 25 painéis do chart.
+
+**Horário:** tudo no Grafana fica em horário de Brasília, inclusive os painéis prontos, que viriam em UTC, e para quem abre o Grafana de outro fuso.
+
+**Primeiro achado do painel "Recursos":** o contêiner do Pretix estava em 1,4 GiB do limite de 1,5 GiB e já tinha sido morto uma vez por falta de memória. São 3 processos web (gunicorn, cerca de 330 MiB cada) e 2 de tarefas (Celery, cerca de 265 MiB cada). O limite subiu para 2 GiB e a reserva para 1 GiB.
+
+**Mensagem do Telegram:** o padrão do Alertmanager despeja os rótulos crus, em inglês, com um link "Source" que só abre dentro do cluster. O template próprio (`telegram.tmpl`) organiza cada alerta em:
+
+| Linha           | O que mostra                                                                 |
+|-----------------|------------------------------------------------------------------------------|
+| Gravidade       | 🔴 CRÍTICO, 🟠 ATENÇÃO, 🔵 AVISO ou ✅ RESOLVIDO                                 |
+| Título          | O resumo do alerta, em negrito                                               |
+| Descrição       | O que está acontecendo, com o valor medido                                   |
+| 📍 Onde          | Namespace e o pod, deployment ou serviço afetado                             |
+| 🕒 Quando        | Desde quando, ou de quando até quando e quanto durou, em horário de Brasília |
+| 📖 Como resolver | Link para o runbook, quando a regra tem um (as do chart têm)                 |
+| 🏷 Nome          | O nome técnico do alerta, para procurar no Prometheus                        |
+
+Mais de um alerta no mesmo grupo vem numa mensagem só, com "N alertas ativos" no topo. Os textos são escapados (`<`, `>`, `&`), porque um `<` solto faria o Telegram recusar a mensagem no modo HTML.
+
+A hora é UTC menos 3 h fixas, e não a função `tz` do Alertmanager. O Brasil não tem horário de verão desde 2019, e a `tz` depende da base de fusos dentro da imagem, que é mínima: se a base faltasse, o erro no template faria o alerta não ser entregue.
+
+Exemplo, gerado com `amtool template render`:
+
+```text
+🔴 CRÍTICO
+Pretix fora do ar
+Nenhuma réplica do Pretix pronta há 2m. Inscrições paradas.
+
+📍 applications › pretix
+🕒 desde 17/12 10:50, horário de Brasília
+🏷 PretixForaDoAr
+```
+
+Os resumos e as descrições das cerca de 150 regras do chart continuam em inglês. Só as 9 do projeto são em português.
+
+**Coleta do kube-dns desligada:** o kube-dns do GKE não expõe mais as portas de métrica 10054 e 10055. A coleta dava `connection refused`, e o `TargetDown` disparava sem parar.
 
 ### `Makefile`
 
@@ -186,7 +236,23 @@ curl -XPOST localhost:9093/api/v2/alerts -H 'Content-Type: application/json' \
 
    Derrubar o Pretix com `kubectl scale` não serve de teste: o selfHeal do Argo CD volta para 1 réplica antes dos 2 minutos do `PretixForaDoAr`. E pausar a Application `pretix` também não, porque a `root` desfaz a pausa. O teste com falha real fica para a Etapa 6.
 
-8. **Certificado com `Timeout during connect`:** se acontecer, `kubectl -n observability delete certificate grafana`, como nas etapas anteriores.
+8. **Conferir os segredos selados sem exibir nenhum valor:** o Alertmanager conta cada envio e cada falha, por destino.
+
+```bash
+kubectl get --raw "/api/v1/namespaces/observability/pods/alertmanager-kube-prometheus-stack-alertmanager-0:9093/proxy/metrics" | grep -E "^alertmanager_notifications_(total|failed_total)" | grep -v " 0$"
+```
+
+| O que aparece                                                    | O que significa                                              |
+|------------------------------------------------------------------|--------------------------------------------------------------|
+| `notifications_total{integration="webhook"}` subindo, sem falha  | A URL do healthchecks.io está certa (Watchdog a cada minuto) |
+| `notifications_total{integration="telegram"}` subindo, sem falha | Token e chat_id certos                                       |
+| `failed_total{integration="telegram",reason="clientError"}`      | chat_id errado, ou o bot não é administrador do canal        |
+| `failed_total{integration="telegram",reason="authError"}`        | Token errado                                                 |
+| `failed_total{integration="webhook",reason="clientError"}`       | URL do healthchecks.io errada                                |
+
+   O contador do Telegram só sobe quando há alerta. O teste do passo 7 faz ele subir.
+
+9. **Certificado com `Timeout during connect`:** se acontecer, `kubectl -n observability delete certificate grafana`, como nas etapas anteriores.
 
 ## Bot e canal do Telegram
 

@@ -16,9 +16,11 @@ pretix:
   resources:
     requests:
       cpu: 250m
-      memory: 768Mi
+      memory: 1Gi
+    # 3 processos web (gunicorn, ~330 MiB cada) e 2 de tarefas (Celery, ~265 MiB cada): com 1,5 GiB
+    # chegou a 1,4 GiB e foi morto uma vez por falta de memória (OOMKilled), visto no painel Recursos
     limits:
-      memory: 1536Mi
+      memory: 2Gi
 
 banco:
   instancias: 2             # primário + réplica, em nós diferentes
@@ -34,3 +36,10 @@ banco:
 valkey:
   image: valkey/valkey:9.2.2-alpine
   maxmemory: 200mb
+
+# Servidor de e-mail. Hoje o Mailpit (teste); para um SMTP de verdade, troca host e porta e soma usuário
+# e senha num Secret selado.
+email:
+  host: mailpit.services.svc.cluster.local
+  port: 1025
+  remetente: inscricoes         # inscricoes@<domínio>

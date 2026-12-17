@@ -16,4 +16,5 @@ Cada decisão tem um arquivo próprio: o contexto, o que foi escolhido, as alter
 | [0010](0010-namespaces-por-tipo.md)      | Namespaces por tipo (services, databases, applications, observability)          | aceita |
 | [0011](0011-pretix-em-um-pod.md)         | Pretix em um pod, com a imagem oficial                                          | aceita |
 | [0012](0012-observabilidade-enxuta.md)   | Observabilidade enxuta: métricas pelo Traefik, logs pela API e Watchdog externo | aceita |
+| [0013](0013-email-de-teste-mailpit.md)   | E-mail do Pretix para um servidor de teste (Mailpit)                            | aceita |
 | [0014](0014-desligamento-noturno.md)     | Desligamento noturno dos nós (22h00 às 06h30)                                   | aceita |
