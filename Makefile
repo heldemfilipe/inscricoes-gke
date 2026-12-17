@@ -7,6 +7,8 @@ SHELL := bash
 
 STATE_BUCKET := $(PROJECT_ID)-tfstate
 TF_INIT       = terraform init -input=false -reconfigure -backend-config="bucket=$(STATE_BUCKET)"
+# Aplica a camada com o nome do alvo (make infra → terraform/infra)
+TF_APPLY      = cd terraform/$@ && $(TF_INIT) && terraform apply
 LAYERS       := bootstrap infra platform
 
 export TF_VAR_project_id         = $(PROJECT_ID)
@@ -20,7 +22,7 @@ export TF_VAR_repo_url           = $(REPO_URL)
 
 .PHONY: help check-config gcp-login state-bucket bootstrap infra platform up creds down \
         validate lint scan seal-cert seal-db seal-grafana seal-alertas nos-desligar nos-ligar ip \
-        evento-teste carga
+        evento-teste carga render
 
 help: ## Lista os alvos
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -48,13 +50,13 @@ state-bucket: check-config ## Cria o bucket do state (depois o bootstrap o adota
 # --- Camadas ------------------------------------------------------------------------------------
 
 bootstrap: check-config ## APIs, bucket do state, orçamento, chave do Sealed Secrets
-	cd terraform/bootstrap && $(TF_INIT) && terraform apply
+	$(TF_APPLY)
 
 infra: check-config ## Rede, NAT, GKE, IAM, IP do Load Balancer, bucket de backup
-	cd terraform/infra && $(TF_INIT) && terraform apply
+	$(TF_APPLY)
 
 platform: check-config ## Argo CD e a Application raiz (o resto vem do Git)
-	cd terraform/platform && $(TF_INIT) && terraform apply
+	$(TF_APPLY)
 
 up: state-bucket bootstrap infra creds platform ## Sobe tudo, na ordem
 	@echo "IP do Load Balancer (aponte o DuckDNS para ele): $$(cd terraform/infra && terraform output -raw ingress_ip)"
@@ -64,11 +66,13 @@ creds: check-config ## Configura o kubectl pelo endpoint DNS do control plane
 
 # Desligamento noturno (terraform/infra/agendamento.tf): o mesmo Workflow do agendamento, na hora que
 # você quiser. Espera terminar: desligar leva uns 2 minutos; ligar, uns 5 até os pods voltarem.
+NOS = gcloud workflows run liga-desliga-nos --project=$(PROJECT_ID) --location=$(REGION) --data='{"acao":"$(1)"}'
+
 nos-desligar: check-config ## Desliga os nós agora (o agendamento religa às 06h30)
-	gcloud workflows run liga-desliga-nos --project=$(PROJECT_ID) --location=$(REGION) --data='{"acao":"desligar"}'
+	$(call NOS,desligar)
 
 nos-ligar: check-config ## Liga os nós agora (o agendamento desliga às 22h00)
-	gcloud workflows run liga-desliga-nos --project=$(PROJECT_ID) --location=$(REGION) --data='{"acao":"ligar"}'
+	$(call NOS,ligar)
 
 evento-teste: ## Cria o evento de teste /igreja-teste/retiro-2027/ (300 vagas, PIX fictício, modo de teste)
 	kubectl -n applications exec -i deploy/pretix -c cron -- pretix shell < testes/evento-de-teste.py
@@ -107,9 +111,15 @@ lint: ## tflint com o ruleset do Google
 	  tflint --chdir terraform/$$l --config "$(CURDIR)/.tflint.hcl"
 	done
 
+# python3 no Linux e no macOS; no Windows, costuma ser só python
+PYTHON := $(shell python3 -c '' 2>/dev/null && echo python3 || echo python)
+
+render: ## Renderiza o que o Argo CD aplicaria, a partir das Applications (saída em .render/)
+	$(PYTHON) scripts/renderiza-apps.py
+
 scan: ## Trivy no código próprio (Terraform e manifests)
 	trivy config --exit-code 1 --severity MEDIUM,HIGH,CRITICAL --skip-version-check --ignorefile .trivyignore.yaml \
-	  --skip-dirs "**/.helm" --skip-dirs "**/.terraform" .
+	  --skip-dirs "**/.helm" --skip-dirs "**/.terraform" --skip-dirs .render .
 
 # --- Segredos -----------------------------------------------------------------------------------
 
