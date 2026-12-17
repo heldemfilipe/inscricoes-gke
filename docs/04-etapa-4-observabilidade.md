@@ -38,31 +38,33 @@ flowchart LR
 
 ## O que é monitorado
 
-| O quê                                   | Métrica                                                                       | De onde                         |
-|-----------------------------------------|-------------------------------------------------------------------------------|---------------------------------|
-| Pretix no ar                            | `kube_deployment_status_replicas_available`                                   | kube-state-metrics              |
-| Tráfego, erros 5xx e latência do Pretix | `traefik_service_requests_total` e `traefik_service_request_duration_seconds` | Traefik (por rota)              |
-| Banco no ar e réplica conectada         | `cnpg_collector_up` e `cnpg_pg_replication_streaming_replicas`                | CNPG, em cada instância         |
-| Idade e falha do backup                 | `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`              | Plugin de backup                |
-| Certificados                            | `certmanager_certificate_expiration_timestamp_seconds`                        | cert-manager                    |
-| Nós, pods, discos, CPU e memória        | Tudo do node-exporter e do kube-state-metrics                                 | Padrão do kube-prometheus-stack |
-| Logs de todos os contêineres            | Rótulos `namespace`, `pod`, `container` e `app`                               | Alloy → Loki                    |
+| O quê                                       | Métrica                                                                                 | De onde                         |
+|---------------------------------------------|-----------------------------------------------------------------------------------------|---------------------------------|
+| Pretix no ar                                | `kube_deployment_status_replicas_available`                                             | kube-state-metrics              |
+| Tráfego, erros 5xx e latência do Pretix     | `traefik_service_requests_total` e `traefik_service_request_duration_seconds`           | Traefik (por rota)              |
+| Banco no ar e réplica conectada             | `cnpg_collector_up` e `cnpg_pg_replication_streaming_replicas`                          | CNPG, em cada instância         |
+| Idade e falha do backup                     | `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`                        | Plugin de backup                |
+| Disco do banco: ocupado, livre, dados e WAL | `kubelet_volume_stats_*_bytes`, `cnpg_pg_database_size_bytes` e `cnpg_collector_pg_wal` | kubelet e CNPG                  |
+| Certificados                                | `certmanager_certificate_expiration_timestamp_seconds`                                  | cert-manager                    |
+| Nós, pods, discos, CPU e memória            | Tudo do node-exporter e do kube-state-metrics                                           | Padrão do kube-prometheus-stack |
+| Logs de todos os contêineres                | Rótulos `namespace`, `pod`, `container` e `app`                                         | Alloy → Loki                    |
 
 **Por que as métricas do Pretix vêm do Traefik:** o Pretix tem um `/metrics` próprio, mas ele exige o domínio no cabeçalho `Host`, que o Prometheus não envia, e mais uma senha. O Traefik vê toda requisição que chega ao Pretix e já mede código de resposta e tempo, o chamado método RED: *Rate*, *Errors* e *Duration*.
 
 ## Alertas (`inscricoes-alertas`)
 
-| Alerta                 | Quando dispara                                      | Gravidade |
-|------------------------|-----------------------------------------------------|-----------|
-| `PretixForaDoAr`       | Nenhuma réplica pronta por 2 min                    | critical  |
-| `PretixErros5xx`       | Mais de 5% de respostas 5xx por 5 min               | warning   |
-| `PretixLento`          | p95 acima de 2 s por 10 min                         | warning   |
-| `BancoForaDoAr`        | Nenhuma instância do `pretix-db` responde por 2 min | critical  |
-| `BancoSemReplica`      | Primário sem réplica conectada por 10 min           | warning   |
-| `BackupAtrasado`       | Último backup completo com mais de 26 h             | warning   |
-| `BackupFalhou`         | A tentativa mais recente falhou                     | warning   |
-| `CertificadoVencendo`  | Menos de 14 dias para vencer (a renovação é com 30) | warning   |
-| `CertificadoNaoPronto` | Certificado não emitido por 15 min                  | warning   |
+| Alerta                 | Quando dispara                                          | Gravidade |
+|------------------------|---------------------------------------------------------|-----------|
+| `PretixForaDoAr`       | Nenhuma réplica pronta por 2 min                        | critical  |
+| `PretixErros5xx`       | Mais de 5% de respostas 5xx por 5 min                   | warning   |
+| `PretixLento`          | p95 acima de 2 s por 10 min                             | warning   |
+| `BancoForaDoAr`        | Nenhuma instância do `pretix-db` responde por 2 min     | critical  |
+| `BancoSemReplica`      | Primário sem réplica conectada por 10 min               | warning   |
+| `BancoDiscoCheio`      | Disco de uma instância do banco acima de 80% por 15 min | warning   |
+| `BackupAtrasado`       | Último backup completo com mais de 26 h                 | warning   |
+| `BackupFalhou`         | A tentativa mais recente falhou                         | warning   |
+| `CertificadoVencendo`  | Menos de 14 dias para vencer (a renovação é com 30)     | warning   |
+| `CertificadoNaoPronto` | Certificado não emitido por 15 min                      | warning   |
 
 Somam-se às cerca de 150 regras que o kube-prometheus-stack já traz: nó sem memória, pod em CrashLoop, disco enchendo, Prometheus sem conseguir coletar.
 
@@ -133,14 +135,18 @@ O kube-prometheus-stack fica na onda 1 porque o webhook do operador usa um certi
 
 **O painel "Inscrições"** (pasta *Inscrições* no Grafana), em 3 faixas:
 1. **Pretix:** no ar ou fora, requisições por segundo, % de erros 5xx, latência p95, e os gráficos de requisições por código e de latência p50/p95/p99.
-2. **Banco e backup:** instâncias no ar, réplicas conectadas, idade do último backup, atraso da réplica e conexões.
+2. **Banco e backup:** instâncias no ar, réplicas conectadas, idade do último backup, atraso da réplica, conexões e **disco**:
+   - % usado de cada instância, com as faixas de 70% e 80% desenhadas no gráfico;
+   - espaço livre, tamanho do disco, tamanho do banco `pretix` e WAL no disco;
+   - um gráfico de "o que ocupa o disco", separando dados e WAL.
 3. **Logs:** as linhas com `ERROR` ou `Traceback` do Pretix, direto do Loki.
 
-**O painel "Recursos (CPU e memória)"**, com um filtro de namespace no topo (um, vários ou todos), em 4 faixas:
+**O painel "Recursos (CPU e memória)"**, com um filtro de namespace no topo (um, vários ou todos), em 5 faixas:
 1. **Nós:** CPU e RAM do cluster em %, RAM usada e total, e CPU e RAM por nó.
 2. **Por namespace:** CPU e memória somadas de todos os pods de cada namespace.
 3. **Por deployment:** CPU e memória somadas das réplicas de cada Deployment, StatefulSet, DaemonSet e do banco (Cluster do CNPG).
 4. **Por pod:** CPU e memória de cada pod, e duas barras com os 15 que estão mais perto do limite de memória (risco de OOMKilled) e mais acima da CPU reservada.
+5. **Discos:** ocupação de cada volume (banco, arquivos do Pretix, Prometheus e Loki), com o mesmo filtro de namespace.
 
 As contas usam as regras pré-calculadas do kube-prometheus-stack, as mesmas dos painéis prontos do chart.
 
@@ -152,6 +158,8 @@ As contas usam as regras pré-calculadas do kube-prometheus-stack, as mesmas dos
 **Horário:** tudo no Grafana fica em horário de Brasília, inclusive os painéis prontos, que viriam em UTC, e para quem abre o Grafana de outro fuso.
 
 **Primeiro achado do painel "Recursos":** o contêiner do Pretix estava em 1,4 GiB do limite de 1,5 GiB e já tinha sido morto uma vez por falta de memória. São 3 processos web (gunicorn, cerca de 330 MiB cada) e 2 de tarefas (Celery, cerca de 265 MiB cada). O limite subiu para 2 GiB e a reserva para 1 GiB.
+
+**O que o disco do banco mostrou:** cada instância usa cerca de 10% dos 5 GiB, mas o banco `pretix` em si tem só 25 MB. Quase todo o resto (cerca de 450 MB) é **WAL**, o histórico de alterações que o Postgres guarda para a réplica e para o backup contínuo. Com poucos pedidos, o WAL é quase tudo; é ele que o alerta `BancoDiscoCheio` vigia na prática. Se o disco encher, aumenta-se `banco.disco` nos valores do Pretix: a StorageClass `standard-rwo` permite expandir, e o CNPG faz isso sem parar o banco.
 
 **Mensagem do Telegram:** o padrão do Alertmanager despeja os rótulos crus, em inglês, com um link "Source" que só abre dentro do cluster. O template próprio (`telegram.tmpl`) organiza cada alerta em:
 
@@ -181,7 +189,7 @@ Nenhuma réplica do Pretix pronta há 2m. Inscrições paradas.
 🏷 PretixForaDoAr
 ```
 
-Os resumos e as descrições das cerca de 150 regras do chart continuam em inglês. Só as 9 do projeto são em português.
+Os resumos e as descrições das cerca de 150 regras do chart continuam em inglês. Só as 10 do projeto são em português.
 
 **Coleta do kube-dns desligada:** o kube-dns do GKE não expõe mais as portas de métrica 10054 e 10055. A coleta dava `connection refused`, e o `TargetDown` disparava sem parar.
 
@@ -200,7 +208,7 @@ Os resumos e as descrições das cerca de 150 regras do chart continuam em ingl�
 | Nomes reais das métricas, lidos no cluster                                             | O Traefik nomeia o Pretix como `applications-pretix-<hash>@kubernetescrd`; as regras usam expressão regular. O plugin de backup expõe `barman_cloud_cloudnative_pg_io_*` |
 | `amtool check-config` (Alertmanager 0.35.1) na configuração gerada                     | SUCCESS                                                                                                                                                                  |
 | `amtool config routes test`                                                            | `Watchdog` → `watchdog`; `PretixForaDoAr` → `telegram`; `InfoInhibitor` → `null`                                                                                         |
-| `promtool check rules` (Prometheus 3.9.1)                                              | SUCCESS: 9 regras                                                                                                                                                        |
+| `promtool check rules` (Prometheus 3.9.1)                                              | SUCCESS: 10 regras                                                                                                                                                       |
 | PodMonitors, PrometheusRule, Certificate e IngressRoute contra o schema dos CRDs       | Válidos, sem nenhum campo desconhecido                                                                                                                                   |
 | `kubectl apply --dry-run=server` das Applications                                      | Todas aceitas                                                                                                                                                            |
 | Recursos                                                                               | Cerca de 0,6 vCPU e 2,2 Gi a mais. Os nós estavam com cerca de 50% da CPU e 36% da memória reservadas                                                                    |

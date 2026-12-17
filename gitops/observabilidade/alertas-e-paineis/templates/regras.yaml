@@ -67,6 +67,20 @@ spec:
             summary: "Banco sem réplica"
             description: "O primário do pretix-db está sem réplica conectada. Se o nó dele cair, não há para quem passar o posto."
 
+        # O chart já tem KubePersistentVolumeFillingUp, mas só a 85% e com projeção de encher em 4 dias.
+        # Este avisa antes, em português, e aponta o que fazer.
+        - alert: BancoDiscoCheio
+          expr: |
+            kubelet_volume_stats_used_bytes{namespace="databases", persistentvolumeclaim=~"pretix-db-.*"}
+              / kubelet_volume_stats_capacity_bytes{namespace="databases", persistentvolumeclaim=~"pretix-db-.*"}
+              > {{ .Values.alertas.bancoDiscoMax }}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Disco do banco acima de {{ mulf .Values.alertas.bancoDiscoMax 100 }}%"
+            description: "O disco {{ "{{" }} $labels.persistentvolumeclaim {{ "}}" }} está com {{ "{{" }} $value | humanizePercentage {{ "}}" }} ocupados. Cheio, o Postgres para de aceitar escrita. Aumente banco.disco nos valores do Pretix (o CNPG expande o disco sem parar)."
+
         - alert: BackupAtrasado
           expr: (time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="databases"})) / 3600 > {{ .Values.alertas.backupMaxHoras }}
           for: 15m
