@@ -3,7 +3,8 @@
 
 # --- Partes do Kubernetes que o GKE gerencia e não deixa coletar ---------------------------------
 # O control plane (etcd, scheduler, controller-manager) é do Google. O Dataplane V2 (eBPF) não usa
-# kube-proxy. O DNS do GKE é o kube-dns, não o CoreDNS.
+# kube-proxy. O DNS do GKE é o kube-dns, não o CoreDNS, e não expõe mais as portas de métrica
+# 10054/10055 (coletar dava "connection refused" e o alerta TargetDown).
 kubeEtcd:
   enabled: false
 kubeScheduler:
@@ -15,7 +16,7 @@ kubeProxy:
 coreDns:
   enabled: false
 kubeDns:
-  enabled: true
+  enabled: false
 
 defaultRules:
   rules:
@@ -124,15 +125,47 @@ alertmanager:
             chat_id_file: /etc/alertmanager/secrets/alertmanager-segredos/telegram-chat-id
             send_resolved: true
             parse_mode: HTML
+            message: '{{ template "telegram.inscricoes" . }}'
       - name: watchdog
         webhook_configs:
           - url_file: /etc/alertmanager/secrets/alertmanager-segredos/watchdog-url
             send_resolved: false
     templates:
       - /etc/alertmanager/config/*.tmpl
+  # Mensagem do Telegram em português, com a hora de Brasília. O padrão do Alertmanager é em inglês,
+  # sem hora. A hora é UTC menos 3 h fixas (-10800000000000 ns): o Brasil não tem horário de verão
+  # desde 2019, e a função tz depende da base de fusos na imagem, que é mínima; se ela faltasse, o
+  # erro no template faria o alerta não ser entregue
+  templateFiles:
+    telegram.tmpl: |-
+      {{/* Escapa < > & para o modo HTML do Telegram: um texto com "<" faria a mensagem ser recusada */}}
+      {{ define "esc" }}{{ . | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}{{ end }}
+      {{ define "hora" }}{{ (.Add -10800000000000).Format "02/01 15:04" }}{{ end }}
+
+      {{ define "telegram.inscricoes" }}
+      {{- if gt (len .Alerts.Firing) 1 }}<b>{{ len .Alerts.Firing }} alertas ativos</b>
+
+      {{ end }}
+      {{- range .Alerts }}
+      {{- if eq .Status "resolved" }}✅ <b>RESOLVIDO</b>
+      {{- else if eq .Labels.severity "critical" }}🔴 <b>CRÍTICO</b>
+      {{- else if eq .Labels.severity "warning" }}🟠 <b>ATENÇÃO</b>
+      {{- else }}🔵 <b>AVISO</b>{{ end }}
+      <b>{{ template "esc" (or .Annotations.summary .Labels.alertname) }}</b>
+      {{ with .Annotations.description }}{{ template "esc" . }}
+      {{ end }}
+      📍 {{ or .Labels.namespace "cluster" }}{{ with or .Labels.pod .Labels.deployment .Labels.statefulset .Labels.daemonset .Labels.service .Labels.name }} › {{ . }}{{ end }}
+      🕒 {{ if eq .Status "resolved" }}{{ template "hora" .StartsAt }} até {{ template "hora" .EndsAt }} (durou {{ (.EndsAt.Sub .StartsAt).Truncate 60000000000 }}){{ else }}desde {{ template "hora" .StartsAt }}{{ end }}, horário de Brasília
+      {{ with .Annotations.runbook_url }}📖 <a href="{{ . }}">Como resolver</a>
+      {{ end }}🏷 <code>{{ .Labels.alertname }}</code>
+
+      {{ end }}
+      {{- end }}
 
 # --- Grafana -------------------------------------------------------------------------------------
 grafana:
+  # Painéis prontos do chart no horário de Brasília (o padrão é UTC)
+  defaultDashboardsTimezone: America/Sao_Paulo
   # Usuário e senha do admin no Secret selado (make seal-grafana)
   admin:
     existingSecret: grafana-admin
@@ -149,6 +182,12 @@ grafana:
     security:
       cookie_secure: true
       disable_gravatar: true
+    # Horário de Brasília em todo o Grafana, inclusive para quem abre de outro fuso
+    date_formats:
+      default_timezone: America/Sao_Paulo
+    # Tela inicial: o painel "Inscrições" (caminho onde o sidecar grava o ConfigMap painel-inscricoes)
+    dashboards:
+      default_home_dashboard_path: /tmp/dashboards/Inscrições/inscricoes.json
     analytics:
       reporting_enabled: false
       check_for_updates: false
