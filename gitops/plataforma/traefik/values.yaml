@@ -85,6 +85,13 @@ accessLog:
 metrics:
   prometheus:
     entryPoint: metrics
+    # Métrica por router (a rota de entrada), além da por serviço: quando o Pretix está sem pod, o
+    # Traefik responde 503 no router, antes do serviço, e só a métrica do router enxerga isso
+    # (Etapa 6, perda do nó do Pretix).
+    addRoutersLabels: true
+    # O padrão para em 5 s: na carga de 100 usuários o p95 travou em 5,00 s enquanto o usuário
+    # esperava 11 s. Com baldes até 30 s, a latência alta aparece de verdade.
+    buckets: "0.1,0.3,1.2,5,10,30"
 
 extraObjects:
   - apiVersion: traefik.io/v1alpha1
