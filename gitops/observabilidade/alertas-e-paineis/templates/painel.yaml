@@ -18,7 +18,7 @@ data:
       "tags": [
         "inscricoes"
       ],
-      "timezone": "browser",
+      "timezone": "America/Sao_Paulo",
       "schemaVersion": 39,
       "time": {
         "from": "now-6h",
@@ -673,6 +673,27 @@ data:
             "wrapLogMessage": true,
             "sortOrder": "Descending"
           }
+        }
+      ],
+      "links": [
+        {
+          "type": "dashboards",
+          "tags": [
+            "inscricoes"
+          ],
+          "asDropdown": false,
+          "title": "Painéis do projeto",
+          "includeVars": false,
+          "keepTime": true
+        },
+        {
+          "type": "dashboards",
+          "tags": [
+            "kubernetes-mixin"
+          ],
+          "asDropdown": true,
+          "title": "Kubernetes (painéis prontos)",
+          "keepTime": true
         }
       ]
     }
