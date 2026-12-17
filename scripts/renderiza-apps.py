@@ -110,6 +110,10 @@ def main():
     (SAIDA / "apps.yaml").write_text(raiz, encoding="utf-8")
 
     with tempfile.TemporaryDirectory() as tmp:
+        # Lista de repositórios do Helm vazia e só deste render: um repositório velho ou sem cache
+        # na máquina de quem roda faria o "helm template --repo" falhar
+        os.environ["HELM_REPOSITORY_CONFIG"] = os.path.join(tmp, "repositories.yaml")
+        os.environ.setdefault("HELM_REPOSITORY_CACHE", os.path.join(tmp, "cache"))
         for app in documentos(raiz):
             if app.get("kind") != "Application":
                 continue
