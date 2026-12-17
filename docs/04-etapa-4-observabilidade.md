@@ -189,7 +189,7 @@ Nenhuma réplica do Pretix pronta há 2m. Inscrições paradas.
 🏷 PretixForaDoAr
 ```
 
-Os resumos e as descrições das cerca de 150 regras do chart continuam em inglês. Só as 9 do projeto são em português.
+Os resumos e as descrições das cerca de 150 regras do chart continuam em inglês. Só as 10 do projeto são em português.
 
 **Coleta do kube-dns desligada:** o kube-dns do GKE não expõe mais as portas de métrica 10054 e 10055. A coleta dava `connection refused`, e o `TargetDown` disparava sem parar.
 
@@ -208,7 +208,7 @@ Os resumos e as descrições das cerca de 150 regras do chart continuam em ingl�
 | Nomes reais das métricas, lidos no cluster                                             | O Traefik nomeia o Pretix como `applications-pretix-<hash>@kubernetescrd`; as regras usam expressão regular. O plugin de backup expõe `barman_cloud_cloudnative_pg_io_*` |
 | `amtool check-config` (Alertmanager 0.35.1) na configuração gerada                     | SUCCESS                                                                                                                                                                  |
 | `amtool config routes test`                                                            | `Watchdog` → `watchdog`; `PretixForaDoAr` → `telegram`; `InfoInhibitor` → `null`                                                                                         |
-| `promtool check rules` (Prometheus 3.9.1)                                              | SUCCESS: 9 regras                                                                                                                                                        |
+| `promtool check rules` (Prometheus 3.9.1)                                              | SUCCESS: 10 regras                                                                                                                                                       |
 | PodMonitors, PrometheusRule, Certificate e IngressRoute contra o schema dos CRDs       | Válidos, sem nenhum campo desconhecido                                                                                                                                   |
 | `kubectl apply --dry-run=server` das Applications                                      | Todas aceitas                                                                                                                                                            |
 | Recursos                                                                               | Cerca de 0,6 vCPU e 2,2 Gi a mais. Os nós estavam com cerca de 50% da CPU e 36% da memória reservadas                                                                    |
