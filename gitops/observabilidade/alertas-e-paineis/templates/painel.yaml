@@ -62,7 +62,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "kube_deployment_status_replicas_available{namespace=\"applications\", deployment=\"pretix\"}"
+              "expr": "max(kube_deployment_status_replicas_available{namespace=\"applications\", deployment=\"pretix\"})"
             }
           ],
           "fieldConfig": {
@@ -652,7 +652,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "kubelet_volume_stats_used_bytes{persistentvolumeclaim=~\"pretix-db-.*\", namespace=\"databases\"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~\"pretix-db-.*\", namespace=\"databases\"}",
+              "expr": "max by (persistentvolumeclaim) (kubelet_volume_stats_used_bytes{persistentvolumeclaim=~\"pretix-db-.*\", namespace=\"databases\"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim=~\"pretix-db-.*\", namespace=\"databases\"})",
               "legendFormat": "{{persistentvolumeclaim}}"
             }
           ],

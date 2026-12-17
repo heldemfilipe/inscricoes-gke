@@ -39,5 +39,6 @@ A dor do projeto é a abertura das inscrições, quando o link chega ao grupo da
   - histograma até 30 s;
   - local certo na mensagem.
 - **Reservas de CPU pelo medido:** banco e Pretix com 500m. A reserva de 1 CPU para o Pretix foi testada e revertida, porque mantinha um 4º nó ligado.
+- **`KubeCPUOvercommit` desligado.** Com as reservas novas (4,54 CPU reservadas, contra 3,86 nos 2 nós que sobram se o maior cair), esse alerta padrão do kube-prometheus-stack ficaria disparado o tempo todo. Ele parte do princípio de que há sempre um nó de folga ligado. Aqui, a folga vem de ligar outra máquina: o autoscaler sobe até 4 nós, e o grupo de instâncias recria a VM perdida, como medido (VM de volta em 129 s). O equivalente para memória (`KubeMemoryOvercommit`) continua ligado.
 - **Backup provado:** o restaurado tinha até o evento criado 7 h depois do último backup base.
 - **Cada experimento é repetível**, com os comandos em [docs/06-etapa-6-testes.md](../06-etapa-6-testes.md).

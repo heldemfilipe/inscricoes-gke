@@ -111,6 +111,20 @@ O banco **reservava 100m e usou 1,2 CPU** no pico. A reserva (*request*) é o qu
 
 Esse incidente foi o primeiro alerta real do projeto no Telegram, e foi ele que mostrou o 📍 errado.
 
+**Efeito colateral nos alertas padrão:** com as reservas novas, o `KubeCPUOvercommit` do kube-prometheus-stack passou a disparar:
+
+|                                                                               | CPU  |
+|-------------------------------------------------------------------------------|------|
+| Reservado por todos os pods (quase metade é do `kube-system`, do próprio GKE) | 4,54 |
+| Sobra se o maior nó cair (5,79 − 1,93)                                        | 3,86 |
+| Excesso                                                                       | 0,68 |
+
+O alerta parte do princípio de que há sempre um nó de folga ligado. Aqui, a folga vem de ligar outra máquina:
+- o autoscaler sobe até 4 nós;
+- o grupo de instâncias recria a VM perdida (129 s, medido acima).
+
+Por isso ele foi desligado (`defaultRules.disabled`), com o motivo no values. O de memória (`KubeMemoryOvercommit`) continua ligado.
+
 ## 5. Restauração do backup
 
 O backup só vale se volta. O teste cria um banco **novo** a partir do bucket e não mexe no de verdade:
