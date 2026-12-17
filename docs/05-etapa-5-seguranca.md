@@ -104,12 +104,12 @@ Fechar a saída deles daria muito mais chance de quebrar o backup ou o certifica
 
 Roda em cada PR e em cada push na `main`, em 4 jobs paralelos:
 
-| Job            | O que roda                                                                                                                                                                    |
-|----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **terraform**  | `make validate` (fmt e validate nas 3 camadas) e `make lint` (tflint com o ruleset do Google)                                                                                 |
-| **seguranca**  | `make scan` (Trivy) e gitleaks em **todo o histórico**, não só no último commit                                                                                               |
-| **kubernetes** | `helm lint` e render dos 4 charts próprios e dos 8 de terceiros com os nossos valores; `kubeconform -strict` contra os schemas do Kubernetes e dos CRDs                       |
-| **alertas**    | `promtool check rules`, `amtool check-config`, as rotas (Watchdog para o healthchecks.io, alerta para o Telegram) e o render da mensagem do Telegram com um alerta de exemplo |
+| Job            | O que roda                                                                                                                                                                                                                   |
+|----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **terraform**  | `make validate` (fmt e validate nas 3 camadas) e `make lint` (tflint com o ruleset do Google)                                                                                                                                |
+| **seguranca**  | `make scan` (Trivy) e gitleaks em **todo o histórico**, não só no último commit                                                                                                                                              |
+| **kubernetes** | `make render` (`scripts/renderiza-apps.py`): lê as Applications e roda o `helm template` como o Argo CD faria, com `helm lint` nos charts próprios; depois, `kubeconform -strict` contra os schemas do Kubernetes e dos CRDs |
+| **alertas**    | `promtool check rules`, `amtool check-config`, as rotas (Watchdog para o healthchecks.io, alerta para o Telegram) e o render da mensagem do Telegram com um alerta de exemplo                                                |
 
 **Princípios do CI:**
 - **Só lê:** `permissions: contents: read`, sem credencial do GCP nem do cluster.

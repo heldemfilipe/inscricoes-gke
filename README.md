@@ -61,6 +61,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | `gitops/plataforma/namespaces` | Namespaces com o nível de Pod Security e as regras de rede (NetworkPolicy) de cada um                                               |
 | `.github/workflows`            | CI de validação: Terraform, Trivy, gitleaks, schema dos manifests e alertas                                                         |
 | `testes`                       | Evento de teste por script, teste de carga (k6) e o banco do teste de restauração                                                   |
+| `scripts`                      | `renderiza-apps.py`: renderiza o que o Argo CD aplicaria, a partir das próprias Applications (`make render`, usado no CI)           |
 | `gitops/aplicacao/pretix`      | Chart próprio do Pretix: banco `pretix-db`, backup no GCS, Valkey e rota HTTPS                                                      |
 | `gitops/observabilidade`       | Valores do kube-prometheus-stack, Loki e Alloy; chart próprio com coletas, alertas, painel "Inscrições" e rota do Grafana           |
 | `docs/decisions`               | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                                                            |
@@ -146,6 +147,7 @@ Qualidade, offline e sem GCP:
 make validate   # fmt, init sem backend e validate nas três camadas
 make lint       # tflint com o ruleset do Google
 make scan       # Trivy no código próprio; exceções justificadas em .trivyignore.yaml
+make render     # o que o Argo CD aplicaria, em .render/ (precisa só do helm)
 ```
 
 ## Status do que foi feito
