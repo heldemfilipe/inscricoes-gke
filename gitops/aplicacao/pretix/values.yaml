@@ -1,0 +1,36 @@
+# domain e backupBucket vêm do Terraform, passando pela Application (gitops/apps/templates/pretix.yaml).
+domain: ""
+backupBucket: ""
+
+# Namespaces por tipo: o banco e o cache ficam em databases, a aplicação em applications.
+namespaces:
+  banco: databases
+  aplicacao: applications
+
+pretix:
+  image: pretix/standalone:2026.10.1
+  host: inscricoes          # inscricoes.<domain>
+  disco: 5Gi
+  # Processos do gunicorn. Cada um usa ~150 MiB; 3 cabem no limite de memória abaixo.
+  workers: 3
+  resources:
+    requests:
+      cpu: 250m
+      memory: 768Mi
+    limits:
+      memory: 1536Mi
+
+banco:
+  instancias: 2             # primário + réplica, em nós diferentes
+  disco: 5Gi
+  retencaoBackup: 14d       # igual à regra de ciclo de vida do bucket (terraform/infra/backup.tf)
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+valkey:
+  image: valkey/valkey:9.2.2-alpine
+  maxmemory: 200mb
