@@ -1,0 +1,144 @@
+# Desligamento noturno dos nós: das 22h00 às 06h30 (horário de Brasília) o pool fica com 0 nós.
+#
+# O pool tem autoscaling com mínimo de 3, então só mudar o tamanho para 0 não basta: o autoscaler
+# religaria. O Workflow faz as duas operações em ordem, esperando cada uma terminar (o GKE só aceita
+# uma operação por vez no cluster):
+#   22h00  desliga o autoscaling → tamanho 0
+#   06h30  tamanho 3 → religa o autoscaling (3 a 4), igual ao declarado em gke.tf
+#
+# Durante a noite ficam fora: Pretix, Argo CD, Grafana e os alertas. Continuam cobrando: Load
+# Balancer, IP fixo, discos e a taxa do cluster (coberta pelo free tier zonal). Economia: cerca de 35%
+# do custo dos nós. Para ligar ou desligar fora do horário: make nos-ligar / make nos-desligar.
+#
+# Atenção: um "make infra" à noite religa o autoscaling (o Terraform volta ao declarado) e os nós sobem.
+
+locals {
+  pool_id = "projects/${var.project_id}/locations/${var.zone}/clusters/${google_container_cluster.this.name}/nodePools/${google_container_node_pool.spot.name}"
+
+  horarios = {
+    "desligar-nos-22h" = { cron = "0 22 * * *", acao = "desligar" }
+    "ligar-nos-06h30"  = { cron = "30 6 * * *", acao = "ligar" }
+  }
+}
+
+# --- Quem executa: service account com o mínimo para redimensionar o cluster ----------------------
+
+resource "google_service_account" "agendador" {
+  account_id   = "agendador-nos"
+  display_name = "Liga e desliga os nos do cluster ${var.cluster_name} no horario"
+}
+
+# Papel próprio, em vez de roles/container.clusterAdmin: só ler o cluster, alterá-lo e acompanhar a
+# operação. Não lê Secrets nem nada dentro do Kubernetes.
+resource "google_project_iam_custom_role" "agendador" {
+  role_id     = "agendadorNos"
+  title       = "Agendador dos nos"
+  description = "Redimensiona o node pool e liga ou desliga o autoscaling"
+  permissions = [
+    "container.clusters.get",
+    "container.clusters.update",
+    "container.operations.get",
+  ]
+}
+
+resource "google_project_iam_member" "agendador_cluster" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.agendador.name
+  member  = "serviceAccount:${google_service_account.agendador.email}"
+}
+
+# O Cloud Scheduler usa a mesma conta para iniciar o Workflow
+resource "google_project_iam_member" "agendador_workflow" {
+  project = var.project_id
+  role    = "roles/workflows.invoker"
+  member  = "serviceAccount:${google_service_account.agendador.email}"
+}
+
+# --- O que fazer: Workflow com a ação "ligar" ou "desligar" ---------------------------------------
+# $${...} é expressão do Workflows; o $$ impede o Terraform de interpretar.
+
+resource "google_workflows_workflow" "liga_desliga" {
+  name            = "liga-desliga-nos"
+  region          = var.region
+  description     = "Liga ou desliga os nos do cluster ${var.cluster_name}. Argumento: {\"acao\": \"ligar\"} ou {\"acao\": \"desligar\"}"
+  service_account = google_service_account.agendador.id
+  labels          = local.labels
+  call_log_level  = "LOG_ERRORS_ONLY"
+
+  source_contents = <<-YAML
+    main:
+      params: [args]
+      steps:
+        - escolher:
+            switch:
+              - condition: $${args.acao == "desligar"}
+                next: desligar_autoscaling
+              - condition: $${args.acao == "ligar"}
+                next: ligar_nos
+            next: acao_invalida
+
+        - desligar_autoscaling:
+            call: googleapis.container.v1.projects.locations.clusters.nodePools.setAutoscaling
+            args:
+              name: ${local.pool_id}
+              body:
+                autoscaling:
+                  enabled: false
+        - desligar_nos:
+            call: googleapis.container.v1.projects.locations.clusters.nodePools.setSize
+            args:
+              name: ${local.pool_id}
+              body:
+                nodeCount: 0
+            next: end
+
+        - ligar_nos:
+            call: googleapis.container.v1.projects.locations.clusters.nodePools.setSize
+            args:
+              name: ${local.pool_id}
+              body:
+                nodeCount: ${var.node_min}
+        - ligar_autoscaling:
+            call: googleapis.container.v1.projects.locations.clusters.nodePools.setAutoscaling
+            args:
+              name: ${local.pool_id}
+              body:
+                autoscaling:
+                  enabled: true
+                  minNodeCount: ${var.node_min}
+                  maxNodeCount: ${var.node_max}
+                  locationPolicy: ANY
+            next: end
+
+        - acao_invalida:
+            raise: 'acao deve ser "ligar" ou "desligar"'
+  YAML
+}
+
+# --- Quando: dois horários, no fuso de Brasília ---------------------------------------------------
+
+resource "google_cloud_scheduler_job" "nos" {
+  for_each = local.horarios
+
+  name        = each.key
+  region      = var.region
+  description = "Executa liga-desliga-nos com a acao ${each.value.acao}"
+  schedule    = each.value.cron
+  time_zone   = "America/Sao_Paulo"
+
+  retry_config {
+    retry_count = 2
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = "https://workflowexecutions.googleapis.com/v1/${google_workflows_workflow.liga_desliga.id}/executions"
+    body        = base64encode(jsonencode({ argument = jsonencode({ acao = each.value.acao }) }))
+    headers     = { "Content-Type" = "application/json" }
+
+    oauth_token {
+      service_account_email = google_service_account.agendador.email
+      scope                 = "https://www.googleapis.com/auth/cloud-platform"
+    }
+  }
+}

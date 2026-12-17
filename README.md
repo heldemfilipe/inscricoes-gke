@@ -78,6 +78,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | Namespaces por tipo: `services`, `databases`, `applications`, `observability`  | Filtro e regra (NetworkPolicy, Pod Security) por tipo; senha do banco selada em 2 cópias ([0010](docs/decisions/0010-namespaces-por-tipo.md)) |
 | Pretix em 1 pod com a imagem oficial                                           | Web e worker precisam da mesma `/data`; NFS custaria mais que o cluster ([0011](docs/decisions/0011-pretix-em-um-pod.md))                     |
 | Métricas do Pretix pelo Traefik, logs pela API, Watchdog no healthchecks.io    | Sem `hostPath` nem `/metrics` com senha; um alerta externo vigia o monitoramento ([0012](docs/decisions/0012-observabilidade-enxuta.md))      |
+| Nós desligados das 22h00 às 06h30 (Scheduler + Workflow)                       | Cerca de 35% a menos no custo dos nós, sem destruir o cluster ([0014](docs/decisions/0014-desligamento-noturno.md))                           |
 
 ## Versões
 
@@ -119,6 +120,18 @@ make up                          # state-bucket -> bootstrap -> infra -> creds -
 make ip                          # IP fixo do Load Balancer: aponte o DuckDNS para ele
 make down                        # destrói cluster e rede sem deixar recursos órfãos (o bootstrap fica)
 ```
+
+Os nós desligam sozinhos às 22h00 e religam às 06h30, horário de Brasília ([0014](docs/decisions/0014-desligamento-noturno.md)). Fora do horário:
+
+```bash
+make nos-ligar      # liga agora (uns 5 minutos até os pods voltarem)
+make nos-desligar   # desliga agora
+```
+
+O check do healthchecks.io precisa estar no modo **Cron**, para não avisar "cluster caiu" toda noite:
+- em *Edit* → *Schedule* → **Cron**, use a expressão `* 7-21 * * *`;
+- fuso **America/Sao_Paulo**;
+- tolerância (*grace time*) de **5 minutos**.
 
 Qualidade, offline e sem GCP:
 

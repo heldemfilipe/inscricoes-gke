@@ -19,10 +19,10 @@ export TF_VAR_domain             = $(DOMAIN)
 export TF_VAR_repo_url           = $(REPO_URL)
 
 .PHONY: help check-config gcp-login state-bucket bootstrap infra platform up creds down \
-        validate lint scan seal-cert seal-db seal-grafana seal-alertas ip
+        validate lint scan seal-cert seal-db seal-grafana seal-alertas nos-desligar nos-ligar ip
 
 help: ## Lista os alvos
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
 check-config:
 	@test -n "$(PROJECT_ID)" || { echo "Crie o config.mk a partir do config.mk.example"; exit 1; }
@@ -60,6 +60,14 @@ up: state-bucket bootstrap infra creds platform ## Sobe tudo, na ordem
 
 creds: check-config ## Configura o kubectl pelo endpoint DNS do control plane
 	cd terraform/infra && eval "$$(terraform output -raw get_credentials)"
+
+# Desligamento noturno (terraform/infra/agendamento.tf): o mesmo Workflow do agendamento, na hora que
+# você quiser. Espera terminar: desligar leva uns 2 minutos; ligar, uns 5 até os pods voltarem.
+nos-desligar: check-config ## Desliga os nós agora (o agendamento religa às 06h30)
+	gcloud workflows run liga-desliga-nos --project=$(PROJECT_ID) --location=$(REGION) --data='{"acao":"desligar"}'
+
+nos-ligar: check-config ## Liga os nós agora (o agendamento desliga às 22h00)
+	gcloud workflows run liga-desliga-nos --project=$(PROJECT_ID) --location=$(REGION) --data='{"acao":"ligar"}'
 
 ip: ## Mostra o IP fixo do Load Balancer
 	@cd terraform/infra && terraform output -raw ingress_ip; echo
