@@ -1,0 +1,105 @@
+# Alertas próprios do projeto. Somam-se às ~150 regras que o kube-prometheus-stack já traz (nó sem
+# memória, pod em CrashLoop, disco enchendo...). Todos vão para o Telegram.
+#
+# O Traefik nomeia o serviço do Pretix como "applications-pretix-<hash>@kubernetescrd" (o hash
+# muda com a rota), por isso o filtro usa expressão regular.
+{{- $pretix := `service=~"applications-pretix-.*"` }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: inscricoes-alertas
+  namespace: observability
+spec:
+  groups:
+    - name: inscricoes.pretix
+      rules:
+        - alert: PretixForaDoAr
+          expr: kube_deployment_status_replicas_available{namespace="applications", deployment="pretix"} < 1
+          for: {{ .Values.alertas.pretixForaDoAr }}
+          labels:
+            severity: critical
+          annotations:
+            summary: "Pretix fora do ar"
+            description: "Nenhuma réplica do Pretix pronta há {{ .Values.alertas.pretixForaDoAr }}. Inscrições paradas."
+
+        - alert: PretixErros5xx
+          expr: |
+            sum(rate(traefik_service_requests_total{ {{- $pretix }}, code=~"5.."}[5m]))
+              / sum(rate(traefik_service_requests_total{ {{- $pretix }}}[5m]))
+              > {{ .Values.alertas.erros5xx }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pretix com muitos erros 5xx"
+            description: "{{ "{{" }} $value | humanizePercentage {{ "}}" }} das respostas do Pretix são erro de servidor nos últimos 5 minutos."
+
+        - alert: PretixLento
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(traefik_service_request_duration_seconds_bucket{ {{- $pretix }}}[5m])))
+              > {{ .Values.alertas.latenciaP95 }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pretix lento"
+            description: "95% das requisições levam até {{ "{{" }} $value | humanizeDuration {{ "}}" }} (limite: {{ .Values.alertas.latenciaP95 }} s)."
+
+    - name: inscricoes.banco
+      rules:
+        - alert: BancoForaDoAr
+          expr: max(cnpg_collector_up{namespace="databases", cluster="pretix-db"}) < 1 or absent(cnpg_collector_up{namespace="databases", cluster="pretix-db"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Banco do Pretix fora do ar"
+            description: "Nenhuma instância do pretix-db responde."
+
+        # Só o primário tem réplicas conectadas; o max pega o valor dele
+        - alert: BancoSemReplica
+          expr: max(cnpg_pg_replication_streaming_replicas{namespace="databases"}) < 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Banco sem réplica"
+            description: "O primário do pretix-db está sem réplica conectada. Se o nó dele cair, não há para quem passar o posto."
+
+        - alert: BackupAtrasado
+          expr: (time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="databases"})) / 3600 > {{ .Values.alertas.backupMaxHoras }}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Backup do banco atrasado"
+            description: "O último backup completo do pretix-db tem {{ "{{" }} $value | printf \"%.0f\" {{ "}}" }} horas."
+
+        - alert: BackupFalhou
+          expr: max(barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="databases"}) > max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="databases"})
+          labels:
+            severity: warning
+          annotations:
+            summary: "Último backup do banco falhou"
+            description: "A tentativa de backup mais recente do pretix-db falhou. Veja kubectl -n databases get backup."
+
+    - name: inscricoes.certificados
+      rules:
+        - alert: CertificadoVencendo
+          expr: (certmanager_certificate_expiration_timestamp_seconds - time()) / 86400 < {{ .Values.alertas.certificadoDias }}
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Certificado {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} vencendo"
+            description: "Vence em {{ "{{" }} $value | printf \"%.0f\" {{ "}}" }} dias. A renovação automática deveria ter acontecido com 30."
+
+        - alert: CertificadoNaoPronto
+          expr: certmanager_certificate_ready_status{condition="False"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Certificado {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} não emitido"
+            description: "Se for Let's Encrypt com Timeout during connect: kubectl -n {{ "{{" }} $labels.namespace {{ "}}" }} delete certificate {{ "{{" }} $labels.name {{ "}}" }}"

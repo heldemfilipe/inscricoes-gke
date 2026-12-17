@@ -1,0 +1,10 @@
+# domain vem do Terraform, pela Application (gitops/apps/templates/alertas-e-paineis.yaml)
+domain: ""
+grafanaHost: grafana        # grafana.<domain>
+
+alertas:
+  pretixForaDoAr: 2m        # quanto tempo sem réplica pronta até avisar
+  erros5xx: 0.05            # fração de respostas 5xx (5%)
+  latenciaP95: 2            # segundos
+  backupMaxHoras: 26        # backup diário + 2 h de folga
+  certificadoDias: 14       # o cert-manager renova com 30 dias; 14 já indica que a renovação falhou
