@@ -100,7 +100,7 @@ Com o prazo de 3 dias, um pedido não pago **expira sozinho** (é o contêiner `
 2. Escolha 1 Jovem, preencha nome, e-mail (pode ser fictício) e as perguntas, e escolha **Transferência bancária**.
 3. A página do pedido mostra o código (por exemplo `ABC12`), o status **pendente** e o texto do PIX.
 
-> **E-mail:** o servidor de e-mail não está configurado neste projeto, então a confirmação por e-mail não sai (o erro aparece nos logs do Pretix e no Loki). O pedido é criado normalmente e a página do pedido tem tudo.
+> **E-mail:** os e-mails não chegam a ninguém: vão para o **Mailpit**, um servidor de e-mail de teste no cluster ([0013](decisions/0013-email-de-teste-mailpit.md)). Para ver a confirmação com as instruções do PIX, como o participante veria: ```bash kubectl -n services port-forward svc/mailpit 8025 ``` e abra `http://localhost:8025`.
 
 ## 7. Confirmar o pagamento (lado da secretaria)
 

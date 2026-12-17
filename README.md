@@ -51,16 +51,16 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 
 ## Como está dividido
 
-| Pasta                     | O que tem                                                                                                                  |
-|---------------------------|----------------------------------------------------------------------------------------------------------------------------|
-| `terraform/bootstrap`     | APIs, bucket do state (adotado com `import`), alerta de orçamento, chave do Sealed Secrets                                 |
-| `terraform/infra`         | VPC, Cloud NAT, IP fixo do LB, GKE, node pool spot, service account dos nós, bucket de backup                              |
-| `terraform/platform`      | Chave do Sealed Secrets no cluster, Argo CD e a Application raiz                                                           |
-| `gitops/apps`             | Chart com as Applications do Argo CD (app-of-apps) e a rota HTTPS do Argo CD                                               |
-| `gitops/plataforma`       | Valores e manifests de cada componente: Traefik, cert-manager, emissores, Sealed Secrets, CloudNativePG e plugin de backup |
-| `gitops/aplicacao/pretix` | Chart próprio do Pretix: banco `pretix-db`, backup no GCS, Valkey e rota HTTPS                                             |
-| `gitops/observabilidade`  | Valores do kube-prometheus-stack, Loki e Alloy; chart próprio com coletas, alertas, painel "Inscrições" e rota do Grafana  |
-| `docs/decisions`          | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                                                   |
+| Pasta                     | O que tem                                                                                                                           |
+|---------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| `terraform/bootstrap`     | APIs, bucket do state (adotado com `import`), alerta de orçamento, chave do Sealed Secrets                                          |
+| `terraform/infra`         | VPC, Cloud NAT, IP fixo do LB, GKE, node pool spot, service account dos nós, bucket de backup                                       |
+| `terraform/platform`      | Chave do Sealed Secrets no cluster, Argo CD e a Application raiz                                                                    |
+| `gitops/apps`             | Chart com as Applications do Argo CD (app-of-apps) e a rota HTTPS do Argo CD                                                        |
+| `gitops/plataforma`       | Valores e manifests de cada componente: Traefik, cert-manager, emissores, Sealed Secrets, CloudNativePG, plugin de backup e Mailpit |
+| `gitops/aplicacao/pretix` | Chart próprio do Pretix: banco `pretix-db`, backup no GCS, Valkey e rota HTTPS                                                      |
+| `gitops/observabilidade`  | Valores do kube-prometheus-stack, Loki e Alloy; chart próprio com coletas, alertas, painel "Inscrições" e rota do Grafana           |
+| `docs/decisions`          | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                                                            |
 
 ## Principais decisões
 
@@ -78,6 +78,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | Namespaces por tipo: `services`, `databases`, `applications`, `observability`  | Filtro e regra (NetworkPolicy, Pod Security) por tipo; senha do banco selada em 2 cópias ([0010](docs/decisions/0010-namespaces-por-tipo.md)) |
 | Pretix em 1 pod com a imagem oficial                                           | Web e worker precisam da mesma `/data`; NFS custaria mais que o cluster ([0011](docs/decisions/0011-pretix-em-um-pod.md))                     |
 | Métricas do Pretix pelo Traefik, logs pela API, Watchdog no healthchecks.io    | Sem `hostPath` nem `/metrics` com senha; um alerta externo vigia o monitoramento ([0012](docs/decisions/0012-observabilidade-enxuta.md))      |
+| E-mail do Pretix para o Mailpit (servidor de teste)                            | Fluxo de confirmação visível na demonstração, sem conta externa ([0013](docs/decisions/0013-email-de-teste-mailpit.md))                       |
 
 ## Versões
 
@@ -98,6 +99,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | kube-prometheus-stack      | chart 96.5.0        | Alertmanager v0.35.1, Grafana 13.4   |
 | Loki                       | chart 22.3.0        | Loki 3.7.11 (`grafana-community`)    |
 | Alloy                      | chart 1.17.0        | Alloy v1.23.0                        |
+| Mailpit                    | imagem v1.35.1      | E-mail de teste                      |
 
 ## Etapas
 
