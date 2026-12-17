@@ -8,7 +8,7 @@ Usada pelos dois contêineres do pod (web e cron).
 */}}
 {{- define "pretix.env" -}}
 - name: PRETIX_PRETIX_URL
-  value: "https://{{ .Values.pretix.host }}.{{ .Values.domain }}"
+  value: "https://{{ include "pretix.host" . }}"
 - name: PRETIX_PRETIX_INSTANCE_NAME
   value: "Inscrições"
 - name: PRETIX_PRETIX_CURRENCY
@@ -58,4 +58,33 @@ Usada pelos dois contêineres do pod (web e cron).
   value: "{{ include "pretix.valkey" . }}/1"
 - name: PRETIX_CELERY_BACKEND
   value: "{{ include "pretix.valkey" . }}/2"
+{{- end }}
+
+{{/* Endereço público do Pretix (inscricoes.<domínio>) */}}
+{{- define "pretix.host" -}}{{ .Values.pretix.host }}.{{ .Values.domain }}{{- end }}
+
+{{/*
+Contêiner sem privilégio nenhum (nível restricted do Pod Security). Vale para o migrate e o cron; o
+contêiner web não: a imagem oficial usa sudo para subir o nginx (ADR 0011).
+*/}}
+{{- define "pretix.semPrivilegio" -}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 15371
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+{{- end }}
+
+{{/*
+Probe HTTP no /healthcheck/. O Pretix responde 400 para domínio desconhecido, e o kubelet chama pelo
+IP do pod: o cabeçalho Host leva o domínio público.
+*/}}
+{{- define "pretix.probeHttp" -}}
+httpGet:
+  path: /healthcheck/
+  port: http
+  httpHeaders:
+    - name: Host
+      value: {{ include "pretix.host" . | quote }}
 {{- end }}
