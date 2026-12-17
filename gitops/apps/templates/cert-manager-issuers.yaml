@@ -16,5 +16,5 @@ spec:
     path: gitops/plataforma/cert-manager-issuers
   destination:
     server: https://kubernetes.default.svc
-    namespace: cert-manager
+    namespace: services
   {{- include "apps.syncPolicy" . | nindent 2 }}

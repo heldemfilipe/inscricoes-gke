@@ -21,10 +21,18 @@ data "terraform_remote_state" "infra" {
 # Criada antes do controller (que vem pelo Argo CD). Com a label "active", o controller adota esta
 # chave em vez de gerar uma nova. Veja terraform/bootstrap/sealed_secrets.tf.
 
+# Namespace dos serviços de plataforma. Criado aqui porque a chave precisa existir nele antes do
+# controller subir; as Applications do Argo CD só o reaproveitam (CreateNamespace não recria).
+resource "kubernetes_namespace_v1" "services" {
+  metadata {
+    name = "services"
+  }
+}
+
 resource "kubernetes_secret_v1" "sealed_secrets_key" {
   metadata {
     name      = "sealed-secrets-bootstrap-key"
-    namespace = "kube-system"
+    namespace = kubernetes_namespace_v1.services.metadata[0].name
     labels = {
       "sealedsecrets.bitnami.com/sealed-secrets-key" = "active"
     }
