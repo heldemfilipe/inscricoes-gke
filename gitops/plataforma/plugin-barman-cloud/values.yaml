@@ -1,0 +1,8 @@
+# Valores do chart plugin-barman-cloud. O chart já roda sem root, sem escalada de privilégio e com
+# sistema de arquivos somente leitura; aqui só entram os recursos.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

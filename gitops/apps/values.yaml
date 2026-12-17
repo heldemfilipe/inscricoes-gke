@@ -10,3 +10,5 @@ versoes:
   traefik: 43.3.0          # Traefik v3.8.2
   certManager: v1.21.3
   sealedSecrets: 2.22.0    # controller 0.41.2, mesma versão do kubeseal
+  cloudnativePg: 0.30.0    # operador CloudNativePG 1.31.0
+  barmanCloud: 0.9.0       # plugin de backup v0.16.0
