@@ -1,0 +1,78 @@
+# Alloy: coleta os logs de todos os pods e manda para o Loki.
+#
+# Lê os logs pela API do Kubernetes (loki.source.kubernetes), e não pelos arquivos do nó. Assim não
+# precisa de DaemonSet nem de montar /var/log do host (hostPath), que o Pod Security "baseline"
+# proíbe. Com 3 nós, um pod só dá conta.
+controller:
+  type: deployment
+  replicas: 1
+  volumes:
+    extra:
+      - name: trabalho
+        emptyDir: {}
+
+alloy:
+  # Sem estatística anônima para a Grafana Labs
+  enableReporting: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 473
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+    seccompProfile:
+      type: RuntimeDefault
+  # Pasta de trabalho gravável (posições de leitura dos logs), já que o resto do disco é somente leitura
+  storagePath: /tmp/alloy
+  mounts:
+    extra:
+      - name: trabalho
+        mountPath: /tmp/alloy
+  configMap:
+    content: |
+      // 1. Descobre todos os pods do cluster
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      // 2. Transforma metadados do pod em rótulos do Loki (é por eles que se filtra no Grafana)
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          target_label  = "app"
+        }
+      }
+
+      // 3. Lê os logs de cada contêiner pela API do Kubernetes
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      // 4. Envia para o Loki, no mesmo namespace
+      loki.write "loki" {
+        endpoint {
+          url = "http://loki.observability.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }

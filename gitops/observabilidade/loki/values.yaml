@@ -1,0 +1,57 @@
+# Loki monolítico: um pod só faz tudo (recebe, guarda, consulta). Logs num disco do próprio pod.
+deploymentMode: Monolithic
+
+loki:
+  # Um "tenant" só: sem autenticação entre Alloy, Loki e Grafana, que ficam no mesmo namespace
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  # 7 dias de logs; o compactor apaga o que passou disso
+  limits_config:
+    retention_period: 168h
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+
+singleBinary:
+  replicas: 1
+  persistence:
+    enabled: true
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+# Peças para Loki grande, desligadas: proxy na frente, caches em memcached, testes e o "canary"
+gateway:
+  enabled: false
+resultsCache:
+  enabled: false
+chunksCache:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+
+# Componentes do modo "simple scalable": zerados, porque o modo aqui é monolítico
+write:
+  replicas: 0
+read:
+  replicas: 0
+backend:
+  replicas: 0

@@ -12,3 +12,6 @@ versoes:
   sealedSecrets: 2.22.0    # controller 0.41.2, mesma versão do kubeseal
   cloudnativePg: 0.30.0    # operador CloudNativePG 1.31.0
   barmanCloud: 0.9.0       # plugin de backup v0.16.0
+  kubePrometheusStack: 96.5.0  # Prometheus Operator 0.95, Alertmanager 0.35, Grafana
+  loki: 22.3.0             # Loki 3.7.11 (repositório grafana-community)
+  alloy: 1.17.0            # Alloy 1.23

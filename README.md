@@ -2,7 +2,7 @@
 
 Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana e Loki, com alertas no Telegram.
 
-> **Status: em construção.** Etapas 1 e 2 **aplicadas no GCP**: cluster GKE 1.36.6 com 3 nós spot, Argo CD v3.6.6 e plataforma (Traefik, cert-manager, Sealed Secrets) com HTTPS válido. A Etapa 3 está escrita e validada, sem aplicar. O que não foi executado fica marcado como tal.
+> **Status: em construção.** Etapas 1 a 3 **aplicadas no GCP**: cluster GKE 1.36.6 com 3 nós spot, Argo CD v3.6.6, plataforma com HTTPS válido e o Pretix em `https://inscricoes.meu-retiro.duckdns.org`, com banco replicado e backup no GCS. A Etapa 4 está escrita e validada, sem aplicar. O que não foi executado fica marcado como tal.
 
 ## Problema
 
@@ -59,6 +59,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | `gitops/apps`             | Chart com as Applications do Argo CD (app-of-apps) e a rota HTTPS do Argo CD                                               |
 | `gitops/plataforma`       | Valores e manifests de cada componente: Traefik, cert-manager, emissores, Sealed Secrets, CloudNativePG e plugin de backup |
 | `gitops/aplicacao/pretix` | Chart próprio do Pretix: banco `pretix-db`, backup no GCS, Valkey e rota HTTPS                                             |
+| `gitops/observabilidade`  | Valores do kube-prometheus-stack, Loki e Alloy; chart próprio com coletas, alertas, painel "Inscrições" e rota do Grafana  |
 | `docs/decisions`          | Uma decisão por arquivo: contexto, escolha, alternativas e consequências                                                   |
 
 ## Principais decisões
@@ -76,6 +77,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | Escopo enxuto: sem Kyverno, traces, Uptime Kuma e e-mail; PIX nativo do Pretix | Menos peças para manter no prazo; o PIX manual já resolve overbooking e "quem pagou?" ([0009](docs/decisions/0009-escopo-simplificado.md))    |
 | Namespaces por tipo: `services`, `databases`, `applications`, `observability`  | Filtro e regra (NetworkPolicy, Pod Security) por tipo; senha do banco selada em 2 cópias ([0010](docs/decisions/0010-namespaces-por-tipo.md)) |
 | Pretix em 1 pod com a imagem oficial                                           | Web e worker precisam da mesma `/data`; NFS custaria mais que o cluster ([0011](docs/decisions/0011-pretix-em-um-pod.md))                     |
+| Métricas do Pretix pelo Traefik, logs pela API, Watchdog no healthchecks.io    | Sem `hostPath` nem `/metrics` com senha; um alerta externo vigia o monitoramento ([0012](docs/decisions/0012-observabilidade-enxuta.md))      |
 
 ## Versões
 
@@ -93,13 +95,16 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 | Plugin Barman Cloud        | chart 0.9.0         | v0.16.0 (backup no GCS)              |
 | Pretix                     | imagem 2026.10.1    | `pretix/standalone`                  |
 | Valkey                     | imagem 9.2.2-alpine |                                      |
+| kube-prometheus-stack      | chart 96.5.0        | Alertmanager v0.35.1, Grafana 13.4   |
+| Loki                       | chart 22.3.0        | Loki 3.7.11 (`grafana-community`)    |
+| Alloy                      | chart 1.17.0        | Alloy v1.23.0                        |
 
 ## Etapas
 
 - [x] Etapa 1: Terraform em camadas (bootstrap, infra, platform), aplicado no GCP (guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md))
 - [x] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets), aplicada; Argo CD em `https://argocd.meu-retiro.duckdns.org` (guia em [docs/02-etapa-2-plataforma.md](docs/02-etapa-2-plataforma.md))
-- [ ] Etapa 3: Pretix (PIX pelo meio de pagamento "Transferência bancária"), CloudNativePG com backup no GCS e Valkey, em namespaces por tipo: escrita e validada, **não aplicada** (guia em [docs/03-etapa-3-aplicacao.md](docs/03-etapa-3-aplicacao.md))
-- [ ] Etapa 4: observabilidade (métricas, logs e alertas no Telegram, com `Watchdog` para um dead man's switch externo)
+- [x] Etapa 3: Pretix (PIX pelo meio de pagamento "Transferência bancária"), CloudNativePG com backup no GCS e Valkey, em namespaces por tipo, aplicada (guia em [docs/03-etapa-3-aplicacao.md](docs/03-etapa-3-aplicacao.md))
+- [ ] Etapa 4: observabilidade (métricas, logs e alertas no Telegram, com `Watchdog` para um dead man's switch externo): escrita e validada, **não aplicada** (guia em [docs/04-etapa-4-observabilidade.md](docs/04-etapa-4-observabilidade.md))
 - [ ] Etapa 5: segurança (NetworkPolicy e Pod Security Admission) e CI de validação
 - [ ] Etapa 6: teste de carga (k6), experimentos de falha e fechamento
 
@@ -125,13 +130,14 @@ make scan       # Trivy no código próprio; exceções justificadas em .trivyig
 
 ## Status do que foi feito
 
-| Peça                  | Status                                                                                                    |
-|-----------------------|-----------------------------------------------------------------------------------------------------------|
-| `terraform/bootstrap` | aplicado: bucket do state, APIs, orçamento e chave do Sealed Secrets                                      |
-| `terraform/infra`     | aplicado: VPC, NAT, IP `35.232.211.2`, cluster `igreja` (1.36.6), 3 nós spot e bucket de backup           |
-| `terraform/platform`  | aplicado: Argo CD v3.6.6 e Application `root`                                                             |
-| `gitops/` (Etapa 2)   | aplicado: Traefik, cert-manager, Sealed Secrets; HTTPS válido no Argo CD                                  |
-| `gitops/` (Etapa 3)   | escrito e validado (`helm template`, schema dos CRDs, dry-run, `terraform plan`, Trivy); **não aplicado** |
+| Peça                  | Status                                                                                                        |
+|-----------------------|---------------------------------------------------------------------------------------------------------------|
+| `terraform/bootstrap` | aplicado: bucket do state, APIs, orçamento e chave do Sealed Secrets                                          |
+| `terraform/infra`     | aplicado: VPC, NAT, IP `35.232.211.2`, cluster `igreja` (1.36.6), 3 nós spot e bucket de backup               |
+| `terraform/platform`  | aplicado: Argo CD v3.6.6 e Application `root`                                                                 |
+| `gitops/` (Etapa 2)   | aplicado: Traefik, cert-manager, Sealed Secrets; HTTPS válido no Argo CD                                      |
+| `gitops/` (Etapa 3)   | aplicado: Pretix com banco em 2 instâncias, primeiro backup no GCS concluído                                  |
+| `gitops/` (Etapa 4)   | escrito e validado (`helm template`, `amtool`, `promtool`, schema dos CRDs, dry-run, Trivy); **não aplicado** |
 
 ## Experimentos
 

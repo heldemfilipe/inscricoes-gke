@@ -1,0 +1,25 @@
+# Configuração própria da observabilidade: o que coletar, as regras de alerta, o painel
+# "Inscrições", a rota HTTPS do Grafana e os segredos selados. Onda 2: usa os CRDs do operador.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alertas-e-paineis
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/observabilidade/alertas-e-paineis
+    helm:
+      releaseName: alertas-e-paineis
+      valuesObject:
+        domain: {{ .Values.domain | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  {{- include "apps.syncPolicy" . | nindent 2 }}

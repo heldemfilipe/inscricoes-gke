@@ -1,0 +1,5 @@
+apiVersion: v2
+name: alertas-e-paineis
+description: O que coletar, as regras de alerta, o painel "Inscrições" e a rota HTTPS do Grafana.
+type: application
+version: 0.1.0

@@ -19,7 +19,7 @@ export TF_VAR_domain             = $(DOMAIN)
 export TF_VAR_repo_url           = $(REPO_URL)
 
 .PHONY: help check-config gcp-login state-bucket bootstrap infra platform up creds down \
-        validate lint scan seal-cert seal-db ip
+        validate lint scan seal-cert seal-db seal-grafana seal-alertas ip
 
 help: ## Lista os alvos
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -117,3 +117,29 @@ seal-db: seal-cert ## Gera a senha do banco do Pretix e cria os 2 SealedSecrets
 	  | kubeseal --cert sealed-secrets.pem --format yaml > $(SENHA_DB_DIR)/senha-db-$$ns.yaml
 	done
 	echo "Criados: $(SENHA_DB_DIR)/senha-db-databases.yaml e senha-db-applications.yaml (pode commitar)"
+
+OBS_DIR := gitops/observabilidade/alertas-e-paineis/templates
+
+# Senha do admin do Grafana: gerada aqui e selada, como a do banco. Para ler depois de aplicado:
+#   kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
+seal-grafana: seal-cert ## Gera a senha do admin do Grafana e cria o SealedSecret
+	test ! -e $(OBS_DIR)/senha-grafana.yaml || { echo "$(OBS_DIR)/senha-grafana.yaml já existe"; exit 1; }
+	senha="$$(openssl rand -hex 16)"
+	kubectl create secret generic grafana-admin -n observability \
+	  --from-literal=admin-user=admin --from-literal=admin-password="$$senha" --dry-run=client -o yaml \
+	| kubeseal --cert sealed-secrets.pem --format yaml > $(OBS_DIR)/senha-grafana.yaml
+	echo "Criado: $(OBS_DIR)/senha-grafana.yaml (pode commitar)"
+
+# Segredos do Alertmanager, digitados por você sem aparecer na tela (read -s): token do bot e
+# chat_id do Telegram, e a URL de ping do healthchecks.io. Saem cifrados; nada vai para o disco.
+seal-alertas: seal-cert ## Pede token e chat_id do Telegram e a URL do healthchecks.io, e cria o SealedSecret
+	test ! -e $(OBS_DIR)/segredos-alertmanager.yaml || { echo "$(OBS_DIR)/segredos-alertmanager.yaml já existe"; exit 1; }
+	read -rsp "Token do bot do Telegram: " token; echo
+	read -rsp "chat_id do canal do Telegram (-100...): " chat; echo
+	read -rsp "URL de ping do healthchecks.io (https://hc-ping.com/...): " url; echo
+	test -n "$$token" && test -n "$$chat" && test -n "$$url" || { echo "Os três valores são obrigatórios"; exit 1; }
+	kubectl create secret generic alertmanager-segredos -n observability \
+	  --from-literal=telegram-token="$$token" --from-literal=telegram-chat-id="$$chat" \
+	  --from-literal=watchdog-url="$$url" --dry-run=client -o yaml \
+	| kubeseal --cert sealed-secrets.pem --format yaml > $(OBS_DIR)/segredos-alertmanager.yaml
+	echo "Criado: $(OBS_DIR)/segredos-alertmanager.yaml (pode commitar)"

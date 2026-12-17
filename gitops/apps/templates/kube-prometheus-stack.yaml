@@ -1,0 +1,34 @@
+# Métricas e alertas: Prometheus, Alertmanager (Telegram + Watchdog), Grafana, node-exporter e
+# kube-state-metrics. Onda 1: o webhook do operador usa um certificado do cert-manager.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    # CRDs muito grandes (Prometheus, Alertmanager...): diff feito pelo próprio servidor
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: {{ .Values.versoes.kubePrometheusStack }}
+      helm:
+        releaseName: kube-prometheus-stack
+        valueFiles:
+          - $values/gitops/observabilidade/kube-prometheus-stack/values.yaml
+        # Único valor que vem do Terraform: o endereço público do Grafana
+        valuesObject:
+          grafana:
+            grafana.ini:
+              server:
+                root_url: "https://grafana.{{ .Values.domain }}"
+    {{- include "apps.valuesSource" . | nindent 4 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  {{- include "apps.syncPolicy" . | nindent 2 }}
