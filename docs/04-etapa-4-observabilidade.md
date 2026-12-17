@@ -158,14 +158,11 @@ O kube-prometheus-stack fica na onda 1 porque o webhook do operador usa um certi
 
 ## Como aplicar
 
-1. **Telegram:**
-   - fale com o **@BotFather**, use `/newbot` e guarde o token;
-   - mande qualquer mensagem para o bot;
-   - abra `https://api.telegram.org/bot<TOKEN>/getUpdates` e anote o `chat.id`.
+1. **Telegram:** crie o bot e o canal de alertas, seguindo a seção [Bot e canal do Telegram](#bot-e-canal-do-telegram) no fim deste guia.
 2. **healthchecks.io:**
    - crie uma conta e um *check* com **período de 1 minuto** e **tolerância de 5 minutos**;
    - copie a URL de ping (`https://hc-ping.com/...`);
-   - em *Integrations*, ligue o aviso por e-mail ou pelo Telegram.
+   - em *Integrations*, ligue o aviso por e-mail ou pelo Telegram. O healthchecks.io tem um bot próprio, que pode entrar no mesmo canal.
 3. **`make seal-grafana`** e **`make seal-alertas`**, este último colando os três valores. Faça commit dos dois arquivos gerados nesta branch. Sem eles, o Grafana e o Alertmanager ficam esperando o Secret.
 4. **Merge do PR.** O Argo CD sobe a observabilidade em 3 a 5 minutos.
 5. **Confira:**
@@ -190,3 +187,73 @@ curl -XPOST localhost:9093/api/v2/alerts -H 'Content-Type: application/json' \
    Derrubar o Pretix com `kubectl scale` não serve de teste: o selfHeal do Argo CD volta para 1 réplica antes dos 2 minutos do `PretixForaDoAr`. E pausar a Application `pretix` também não, porque a `root` desfaz a pausa. O teste com falha real fica para a Etapa 6.
 
 8. **Certificado com `Timeout during connect`:** se acontecer, `kubectl -n observability delete certificate grafana`, como nas etapas anteriores.
+
+## Bot e canal do Telegram
+
+Os alertas vão para um **canal privado**: só o bot publica, e quem precisa acompanhar entra como inscrito pelo link de convite.
+
+### 1. Criar o bot
+
+1. No Telegram, procure **@BotFather**, o bot oficial, com selo de verificado.
+2. Mande `/newbot`.
+3. Ele pede duas coisas:
+   - **Nome:** o que aparece nas mensagens, por exemplo `Alertas Inscrições`.
+   - **Username:** precisa terminar em `bot` e ser único, por exemplo `alertas_inscricoes_bot`.
+4. Ele responde com o **token**, no formato `123456789:AAH...`.
+   - Quem tem o token controla o bot.
+   - Ele só entra no `make seal-alertas`: nunca num chat, print ou commit.
+   - Se vazar, mande `/revoke` ao @BotFather para gerar outro.
+
+### 2. Criar o canal
+
+1. Menu do Telegram → **Novo canal**, com um nome como `Alertas - Inscrições`.
+2. Tipo **Privado**.
+3. Pule a etapa de adicionar inscritos. Convide as pessoas depois, pelo link.
+
+### 3. Colocar o bot no canal
+
+Num canal, o bot só publica se for **administrador**.
+
+1. Abra o canal → nome no topo → **Administradores** → **Adicionar administrador**.
+2. Procure o username do bot e selecione.
+3. Deixe só a permissão **Publicar mensagens** e salve.
+
+### 4. Descobrir o chat_id do canal
+
+O Alertmanager precisa do **número** do canal: o campo `chat_id` só aceita número, e não o nome `@canal`.
+
+1. Publique qualquer mensagem no canal, por exemplo `teste`.
+2. No navegador, abra a URL abaixo, trocando `<TOKEN>` pelo token do bot:
+
+```text
+https://api.telegram.org/bot<TOKEN>/getUpdates
+```
+
+3. Procure `"channel_post"` e, dentro dele, `"chat":{"id":-100...`.
+   - O chat_id é o número **inteiro, com o sinal de menos**, por exemplo `-1001234567890`.
+   - Se vier só `{"ok":true,"result":[]}`, publique outra mensagem no canal e recarregue.
+
+### 5. Testar antes de selar
+
+Abra no navegador, trocando o token e o chat_id:
+
+```text
+https://api.telegram.org/bot<TOKEN>/sendMessage?chat_id=-1001234567890&text=Teste+de+alerta
+```
+
+| Resposta            | O que significa                              |
+|---------------------|----------------------------------------------|
+| Mensagem no canal   | O bot está pronto                            |
+| `chat not found`    | chat_id errado, ou faltou o `-100` no início |
+| `not enough rights` | O bot não é administrador do canal           |
+
+Depois do teste, **apague do histórico do navegador** as duas URLs, porque elas têm o token.
+
+### 6. Selar
+
+Na branch desta etapa, `make seal-alertas` pede, sem mostrar na tela:
+- o token;
+- o chat_id, com o sinal de menos;
+- a URL de ping do healthchecks.io.
+
+O Watchdog não vai para o Telegram, e sim para o healthchecks.io. É lá, em *Integrations*, que se liga o aviso de "o cluster caiu".

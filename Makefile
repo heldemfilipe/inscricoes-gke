@@ -135,7 +135,7 @@ seal-grafana: seal-cert ## Gera a senha do admin do Grafana e cria o SealedSecre
 seal-alertas: seal-cert ## Pede token e chat_id do Telegram e a URL do healthchecks.io, e cria o SealedSecret
 	test ! -e $(OBS_DIR)/segredos-alertmanager.yaml || { echo "$(OBS_DIR)/segredos-alertmanager.yaml já existe"; exit 1; }
 	read -rsp "Token do bot do Telegram: " token; echo
-	read -rsp "chat_id do Telegram: " chat; echo
+	read -rsp "chat_id do canal do Telegram (-100...): " chat; echo
 	read -rsp "URL de ping do healthchecks.io (https://hc-ping.com/...): " url; echo
 	test -n "$$token" && test -n "$$chat" && test -n "$$url" || { echo "Os três valores são obrigatórios"; exit 1; }
 	kubectl create secret generic alertmanager-segredos -n observability \
