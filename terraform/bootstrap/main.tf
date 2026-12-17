@@ -13,6 +13,10 @@ locals {
     "billingbudgets.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
+    # Desligamento noturno dos nós (terraform/infra/agendamento.tf)
+    "workflows.googleapis.com",
+    "workflowexecutions.googleapis.com",
+    "cloudscheduler.googleapis.com",
   ]
 }
 
