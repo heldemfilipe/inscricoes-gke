@@ -171,6 +171,16 @@ grafana:
     existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
+  # O ConfigMap do painel "Inscrições" montado direto no pod, para a tela inicial. Pela pasta do
+  # sidecar não dá: ela só é criada uns 15 s depois de o Grafana subir, e ele desiste de vigiá-la
+  # ("failed to watch home dashboard directory"), o que se repetiria toda manhã, quando os nós
+  # religam. Opcional: num cluster novo o ConfigMap só nasce na onda 2, e o Grafana não pode esperar.
+  extraConfigmapMounts:
+    - name: tela-inicial
+      mountPath: /etc/grafana/tela-inicial
+      configMap: painel-inscricoes
+      readOnly: true
+      optional: true
   # Sem disco: painéis e fontes de dados vêm do Git. Preferências de usuário somem ao reiniciar
   persistence:
     enabled: false
@@ -185,9 +195,9 @@ grafana:
     # Horário de Brasília em todo o Grafana, inclusive para quem abre de outro fuso
     date_formats:
       default_timezone: America/Sao_Paulo
-    # Tela inicial: o painel "Inscrições" (caminho onde o sidecar grava o ConfigMap painel-inscricoes)
+    # Tela inicial: o painel "Inscrições", lido do ConfigMap painel-inscricoes montado abaixo
     dashboards:
-      default_home_dashboard_path: /tmp/dashboards/Inscrições/inscricoes.json
+      default_home_dashboard_path: /etc/grafana/tela-inicial/inscricoes.json
     analytics:
       reporting_enabled: false
       check_for_updates: false
