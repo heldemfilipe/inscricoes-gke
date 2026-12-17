@@ -4,11 +4,13 @@ A Etapa 1 deixou o Argo CD rodando com uma Application `root` apontando para `gi
 
 ## O que entra no cluster
 
-| Componente     | Namespace      | Para que serve                                                                       |
-|----------------|----------------|--------------------------------------------------------------------------------------|
-| Traefik        | `traefik`      | Porta de entrada: recebe o tráfego do Load Balancer (IP fixo) e entrega para as apps |
-| cert-manager   | `cert-manager` | Pede e renova certificados HTTPS no Let's Encrypt, sozinho                           |
-| Sealed Secrets | `kube-system`  | Abre os segredos cifrados que ficam no Git                                           |
+| Componente     | Namespace  | Para que serve                                                                       |
+|----------------|------------|--------------------------------------------------------------------------------------|
+| Traefik        | `services` | Porta de entrada: recebe o tráfego do Load Balancer (IP fixo) e entrega para as apps |
+| cert-manager   | `services` | Pede e renova certificados HTTPS no Let's Encrypt, sozinho                           |
+| Sealed Secrets | `services` | Abre os segredos cifrados que ficam no Git                                           |
+
+> Na Etapa 3, os três componentes foram movidos dos namespaces `traefik`, `cert-manager` e `kube-system` para `services`, por causa da regra de namespaces por tipo ([0010](decisions/0010-namespaces-por-tipo.md)). Este guia já mostra os nomes novos.
 
 ## Como o Argo CD monta tudo (app-of-apps)
 
@@ -43,7 +45,7 @@ O Kyverno estava no plano desta etapa e saiu na revisão de escopo ([0009](decis
 | `templates/traefik.yaml`              | Application do Traefik. É a única que recebe o IP fixo vindo do Terraform                                             |
 | `templates/cert-manager.yaml`         | Application do cert-manager                                                                                           |
 | `templates/cert-manager-issuers.yaml` | Application dos emissores (onda 1). Aponta para uma pasta com YAML puro, não para um chart                            |
-| `templates/sealed-secrets.yaml`       | Application do Sealed Secrets, instalada no `kube-system`                                                             |
+| `templates/sealed-secrets.yaml`       | Application do Sealed Secrets, instalada em `services`, onde o Terraform já pôs a chave                               |
 | `templates/argocd-rota.yaml`          | Certificado e rota HTTPS do próprio Argo CD (onda 2). Fica aqui, e não numa Application, porque precisa do domínio    |
 
 **A política de sync comum (`_helpers.tpl`):**
@@ -132,7 +134,7 @@ Dois `ClusterIssuer`, que podem emitir certificados para qualquer namespace:
 5. **Confira:**
 
 ```bash
-kubectl -n traefik get svc traefik          # EXTERNAL-IP = 35.232.211.2
+kubectl -n services get svc traefik          # EXTERNAL-IP = 35.232.211.2
 kubectl get clusterissuer                   # letsencrypt-staging e letsencrypt-prod com READY True
 kubectl -n argocd get certificate argocd    # READY True (pode levar 1 a 2 minutos)
 curl -I http://argocd.meu-retiro.duckdns.org   # 308 para https
