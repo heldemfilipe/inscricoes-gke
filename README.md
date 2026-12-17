@@ -2,7 +2,7 @@
 
 Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana e Loki, com alertas no Telegram.
 
-> **Status: em construção.** Etapas 1 a 4 **aplicadas no GCP**: cluster GKE 1.36.6 com 3 nós spot (desligados das 22h00 às 06h30), Argo CD v3.6.6, plataforma com HTTPS válido, o Pretix em `https://inscricoes.meu-retiro.duckdns.org`, com banco replicado e backup no GCS, e a observabilidade com alertas no Telegram. A Etapa 5 está escrita e validada, sem aplicar. O que não foi executado fica marcado como tal.
+> **Status: em construção.** Etapas 1 a 5 **aplicadas no GCP**: cluster GKE 1.36.6 com 3 nós spot (desligados das 22h00 às 06h30), Argo CD v3.6.6, plataforma com HTTPS válido, o Pretix em `https://inscricoes.meu-retiro.duckdns.org`, com banco replicado e backup no GCS, observabilidade com alertas no Telegram, Pod Security e NetworkPolicy em todos os namespaces, e CI de validação em cada PR. Falta a Etapa 6 (teste de carga e experimentos de falha). O que não foi executado fica marcado como tal.
 
 ## Problema
 
@@ -111,7 +111,7 @@ São três camadas de Terraform (`bootstrap`, `infra`, `platform`). Depois, o Ar
 - [x] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets), aplicada; Argo CD em `https://argocd.meu-retiro.duckdns.org` (guia em [docs/02-etapa-2-plataforma.md](docs/02-etapa-2-plataforma.md))
 - [x] Etapa 3: Pretix (PIX pelo meio de pagamento "Transferência bancária"), CloudNativePG com backup no GCS e Valkey, em namespaces por tipo, aplicada (guia em [docs/03-etapa-3-aplicacao.md](docs/03-etapa-3-aplicacao.md))
 - [x] Etapa 4: observabilidade (métricas, logs e alertas no Telegram, com `Watchdog` para um dead man's switch externo), aplicada; Grafana em `https://grafana.meu-retiro.duckdns.org` (guia em [docs/04-etapa-4-observabilidade.md](docs/04-etapa-4-observabilidade.md))
-- [ ] Etapa 5: segurança (Pod Security Admission e NetworkPolicy) e CI de validação: escrita e validada, **não aplicada** (guia em [docs/05-etapa-5-seguranca.md](docs/05-etapa-5-seguranca.md))
+- [x] Etapa 5: segurança (Pod Security Admission e NetworkPolicy) e CI de validação, aplicada e testada (guia em [docs/05-etapa-5-seguranca.md](docs/05-etapa-5-seguranca.md))
 - [ ] Etapa 6: teste de carga (k6), experimentos de falha e fechamento
 
 ## Como rodar
@@ -148,15 +148,15 @@ make scan       # Trivy no código próprio; exceções justificadas em .trivyig
 
 ## Status do que foi feito
 
-| Peça                  | Status                                                                                                                     |
-|-----------------------|----------------------------------------------------------------------------------------------------------------------------|
-| `terraform/bootstrap` | aplicado: bucket do state, APIs, orçamento e chave do Sealed Secrets                                                       |
-| `terraform/infra`     | aplicado: VPC, NAT, IP `35.232.211.2`, cluster `igreja` (1.36.6), 3 nós spot e bucket de backup                            |
-| `terraform/platform`  | aplicado: Argo CD v3.6.6 e Application `root`                                                                              |
-| `gitops/` (Etapa 2)   | aplicado: Traefik, cert-manager, Sealed Secrets; HTTPS válido no Argo CD                                                   |
-| `gitops/` (Etapa 3)   | aplicado: Pretix com banco em 2 instâncias, primeiro backup no GCS concluído                                               |
-| `gitops/` (Etapa 4)   | aplicado: Prometheus, Alertmanager (Telegram e Watchdog), Grafana, Loki, Alloy, Mailpit e desligamento noturno             |
-| Etapa 5               | escrita e validada (dry-run de Pod Security e das políticas no cluster, passos do CI rodados localmente); **não aplicada** |
+| Peça                  | Status                                                                                                         |
+|-----------------------|----------------------------------------------------------------------------------------------------------------|
+| `terraform/bootstrap` | aplicado: bucket do state, APIs, orçamento e chave do Sealed Secrets                                           |
+| `terraform/infra`     | aplicado: VPC, NAT, IP `35.232.211.2`, cluster `igreja` (1.36.6), 3 nós spot e bucket de backup                |
+| `terraform/platform`  | aplicado: Argo CD v3.6.6 e Application `root`                                                                  |
+| `gitops/` (Etapa 2)   | aplicado: Traefik, cert-manager, Sealed Secrets; HTTPS válido no Argo CD                                       |
+| `gitops/` (Etapa 3)   | aplicado: Pretix com banco em 2 instâncias, primeiro backup no GCS concluído                                   |
+| `gitops/` (Etapa 4)   | aplicado: Prometheus, Alertmanager (Telegram e Watchdog), Grafana, Loki, Alloy, Mailpit e desligamento noturno |
+| Etapa 5               | aplicado: Pod Security e 25 NetworkPolicies; isolamento testado no cluster; CI verde no PR e na `main`         |
 
 ## Experimentos
 

@@ -138,6 +138,25 @@ Roda em cada PR e em cada push na `main`, em 4 jobs paralelos:
 
 O teste local do CI achou um erro no próprio script: juntar os manifests com `cat` sem `---` grudava o último documento de um arquivo no primeiro do próximo.
 
+## O que o teste no cluster mostrou
+
+Aplicado em 17/12/2026. Testes rodados de dentro dos próprios pods:
+
+| Teste                                                      | Esperado | Resultado                                     |
+|------------------------------------------------------------|----------|-----------------------------------------------|
+| Site, Grafana e Argo CD pela internet                      | passa    | 200 nos três                                  |
+| Pretix → banco (5432), Valkey (6379) e Mailpit (1025)      | passa    | OK                                            |
+| Pretix → internet (`https://example.com`)                  | barrado  | timeout: o DNS resolve, mas a conexão não sai |
+| Pretix → Grafana                                           | barrado  | timeout                                       |
+| Valkey (databases) → Pretix, Grafana e Mailpit             | barrado  | timeout nos três                              |
+| Valkey → banco (mesmo namespace)                           | passa    | OK                                            |
+| Webhooks do cert-manager, do CNPG e do Prometheus Operator | passa    | dry-run no servidor aceito nos três           |
+| Coleta de métricas                                         | passa    | 25 alvos, 0 fora do ar                        |
+| Backup contínuo do banco (WAL para o GCS)                  | passa    | `ContinuousArchiving: True`                   |
+| CI no PR e na `main`                                       | verde    | os 4 jobs passaram nos dois                   |
+
+O node-exporter ficou alguns segundos fora durante a troca de namespace: o Argo CD remove o antigo e cria o novo na mesma sincronização.
+
 ## Como aplicar
 
 1. **Merge do PR.** O Argo CD aplica os namespaces e as políticas (onda -1), e o node-exporter muda de namespace.
