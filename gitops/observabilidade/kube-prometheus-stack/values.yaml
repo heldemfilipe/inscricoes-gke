@@ -1,0 +1,214 @@
+# Valores do chart kube-prometheus-stack: Prometheus Operator, Prometheus, Alertmanager, Grafana,
+# node-exporter e kube-state-metrics. O domínio do Grafana vem do Terraform, pela Application.
+
+# --- Partes do Kubernetes que o GKE gerencia e não deixa coletar ---------------------------------
+# O control plane (etcd, scheduler, controller-manager) é do Google. O Dataplane V2 (eBPF) não usa
+# kube-proxy. O DNS do GKE é o kube-dns, não o CoreDNS.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+coreDns:
+  enabled: false
+kubeDns:
+  enabled: true
+
+defaultRules:
+  rules:
+    etcd: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeControllerManager: false
+    kubeProxy: false
+    windows: false
+
+windowsMonitoring:
+  enabled: false
+
+# --- Operador ------------------------------------------------------------------------------------
+prometheusOperator:
+  # O certificado do webhook que valida PrometheusRule vem do cert-manager, em vez de um Job que
+  # roda como hook do Helm (hooks do Helm são o ponto frágil do chart com Argo CD)
+  admissionWebhooks:
+    certManager:
+      enabled: true
+    patch:
+      enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+# --- Prometheus ----------------------------------------------------------------------------------
+prometheus:
+  prometheusSpec:
+    # Por padrão só lê ServiceMonitor/PodMonitor/PrometheusRule com o label do próprio release.
+    # Desligado: lê os de qualquer namespace (o PodMonitor do banco fica em databases)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    # 7 dias, ou 8 GB no disco de 10 Gi, o que vier primeiro
+    retention: 7d
+    retentionSize: 8GB
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 10Gi
+    resources:
+      requests:
+        cpu: 200m
+        memory: 1Gi
+      limits:
+        memory: 2Gi
+
+# --- Alertmanager --------------------------------------------------------------------------------
+alertmanager:
+  alertmanagerSpec:
+    # Monta o Secret selado em /etc/alertmanager/secrets/alertmanager-segredos/ (make seal-alertas)
+    secrets:
+      - alertmanager-segredos
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 192Mi
+  config:
+    global:
+      resolve_timeout: 5m
+    # Inibições do próprio chart: um alerta "critical" cala o "warning" do mesmo problema
+    inhibit_rules:
+      - source_matchers: ['severity = critical']
+        target_matchers: ['severity =~ warning|info']
+        equal: [namespace, alertname]
+      - source_matchers: ['severity = warning']
+        target_matchers: ['severity = info']
+        equal: [namespace, alertname]
+      - source_matchers: ['alertname = InfoInhibitor']
+        target_matchers: ['severity = info']
+        equal: [namespace]
+      - target_matchers: ['alertname = InfoInhibitor']
+    route:
+      receiver: telegram
+      # Vários pods do mesmo alerta no mesmo namespace viram uma mensagem só
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      routes:
+        # Watchdog: alerta que dispara sempre. Vai a cada minuto para o healthchecks.io; se parar
+        # de chegar, é o cluster (ou o próprio monitoramento) que caiu
+        - receiver: watchdog
+          matchers: ['alertname = "Watchdog"']
+          group_wait: 0s
+          group_interval: 1m
+          repeat_interval: 1m
+        - receiver: "null"
+          matchers: ['alertname = "InfoInhibitor"']
+    receivers:
+      - name: "null"
+      - name: telegram
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/alertmanager-segredos/telegram-token
+            chat_id_file: /etc/alertmanager/secrets/alertmanager-segredos/telegram-chat-id
+            send_resolved: true
+            parse_mode: HTML
+      - name: watchdog
+        webhook_configs:
+          - url_file: /etc/alertmanager/secrets/alertmanager-segredos/watchdog-url
+            send_resolved: false
+    templates:
+      - /etc/alertmanager/config/*.tmpl
+
+# --- Grafana -------------------------------------------------------------------------------------
+grafana:
+  # Usuário e senha do admin no Secret selado (make seal-grafana)
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # Sem disco: painéis e fontes de dados vêm do Git. Preferências de usuário somem ao reiniciar
+  persistence:
+    enabled: false
+  grafana.ini:
+    users:
+      allow_sign_up: false
+    auth.anonymous:
+      enabled: false
+    security:
+      cookie_secure: true
+      disable_gravatar: true
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.observability.svc.cluster.local:3100
+      access: proxy
+  # Painéis oficiais baixados do grafana.com na subida (o tráfego sai pelo Cloud NAT)
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: oficiais
+          folder: Oficiais
+          type: file
+          disableDeletion: true
+          options:
+            path: /var/lib/grafana/dashboards/oficiais
+  dashboards:
+    oficiais:
+      traefik:
+        gnetId: 17346
+        revision: 9
+        datasource: Prometheus
+      cloudnative-pg:
+        gnetId: 20417
+        revision: 4
+        datasource: Prometheus
+  # Painéis próprios: ConfigMaps com o label grafana_dashboard, de qualquer namespace
+  sidecar:
+    dashboards:
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+  # Pod de teste do "helm test": não faz sentido com Argo CD
+  testFramework:
+    enabled: false
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
