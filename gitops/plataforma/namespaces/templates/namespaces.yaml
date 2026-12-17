@@ -1,0 +1,57 @@
+# Namespaces por tipo (docs/decisions/0010) com o nível de Pod Security de cada um (0015).
+#
+# Pod Security Admission (nativo do Kubernetes) recusa pods que pedem mais privilégio que o nível:
+#   restricted  sem root, sem escalada de privilégio, capabilities zeradas, seccomp. O mais rígido.
+#   baseline    bloqueia o perigoso (host, privileged, hostPath), mas aceita root.
+#   privileged  sem restrição.
+# enforce recusa; audit registra no log de auditoria; warn avisa quem aplica (kubectl, Argo CD).
+#
+# services e argocd ficam no Terraform, que os cria (terraform/platform/main.tf).
+#
+# Prune=false e Delete=false: apagar esta Application, ou um namespace daqui, nunca apaga o
+# namespace de verdade (levaria junto banco, discos e segredos).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: applications
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    # baseline: a imagem oficial do Pretix usa sudo e roda o nginx como root (docs/decisions/0011)
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# Só o node-exporter: lê CPU, memória e disco do próprio nó, então precisa da rede, dos processos
+# e das pastas do host. É a única exceção do cluster, isolada aqui para ficar visível.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability-nodes
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: baseline

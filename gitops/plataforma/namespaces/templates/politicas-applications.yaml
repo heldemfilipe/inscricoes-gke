@@ -1,0 +1,76 @@
+# applications: o Pretix. Recebe só do Traefik e só sai para o que precisa.
+
+# Entrada do site: o Traefik entrega as requisições ao Pretix e, na renovação do certificado, ao
+# pod temporário do cert-manager que responde ao desafio HTTP-01 do Let's Encrypt
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-traefik
+  namespace: applications
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: services
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+---
+# Saída do Pretix: só DNS, banco, Valkey e Mailpit. Sem internet: se o Pretix for invadido, quem
+# entrou não baixa ferramentas, não manda dados para fora e não alcança o resto do cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pretix-saida
+  namespace: applications
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pretix
+  policyTypes: [Egress]
+  egress:
+    # DNS: o GKE responde pelo cache em cada nó (node-local-dns) ou pelo kube-dns
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchExpressions:
+              - key: k8s-app
+                operator: In
+                values: [kube-dns, node-local-dns]
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    # Banco (pretix-db) e Valkey
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: databases
+          podSelector:
+            matchLabels:
+              cnpg.io/cluster: pretix-db
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: databases
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
+        - { protocol: TCP, port: 6379 }
+    # E-mail (Mailpit)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: services
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mailpit
+      ports:
+        - { protocol: TCP, port: 1025 }

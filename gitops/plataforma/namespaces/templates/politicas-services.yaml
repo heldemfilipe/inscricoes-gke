@@ -1,0 +1,43 @@
+# services: Traefik (porta de entrada de tudo), cert-manager, Sealed Secrets e Mailpit
+
+# O Mailpit aceita e-mail do Pretix
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-pretix
+  namespace: services
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: applications
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pretix
+      ports:
+        - { protocol: TCP, port: 1025 }
+---
+# O Traefik aceita a internet, só nas portas HTTP e HTTPS. Com externalTrafficPolicy Local, a
+# origem é o IP real de quem acessa, por isso 0.0.0.0/0.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-internet
+  namespace: services
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - { protocol: TCP, port: 8000 }   # web (HTTP, redireciona para HTTPS)
+        - { protocol: TCP, port: 8443 }   # websecure (HTTPS)
