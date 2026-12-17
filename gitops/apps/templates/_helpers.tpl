@@ -2,7 +2,7 @@
 Política de sync comum a todas as Applications filhas:
 - automated prune + selfHeal: o cluster segue o Git (o que sai do Git sai do cluster; mudança manual é desfeita)
 - CreateNamespace: o Argo CD cria o namespace de destino
-- ServerSideApply: CRDs grandes (Traefik, cert-manager, Kyverno) passam do limite de annotation do apply comum
+- ServerSideApply: CRDs grandes (Traefik, cert-manager) passam do limite de annotation do apply comum
 - retry: na primeira subida, uma app pode depender de CRDs que outra ainda está instalando
 */}}
 {{- define "apps.syncPolicy" -}}

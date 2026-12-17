@@ -1,6 +1,8 @@
 # Valores do chart traefik. O IP do Service vem do Terraform (gitops/apps/templates/traefik.yaml).
 
-# Duas réplicas em nós diferentes, e no máximo uma fora do ar por vez (upgrade de nó, nó spot retomado)
+# Duas réplicas em nós diferentes. O PDB segura interrupções voluntárias (drain, upgrade de nó): no máximo
+# uma réplica sai por vez. A retomada de um nó spot NÃO respeita PDB; contra ela, o que protege é a outra
+# réplica estar em outro nó.
 deployment:
   replicas: 2
 

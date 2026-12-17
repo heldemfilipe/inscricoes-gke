@@ -10,4 +10,3 @@ versoes:
   traefik: 43.3.0          # Traefik v3.8.2
   certManager: v1.21.3
   sealedSecrets: 2.22.0    # controller 0.41.2, mesma versão do kubeseal
-  kyverno: 3.10.0          # Kyverno v1.20.0
