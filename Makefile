@@ -69,9 +69,10 @@ ip: ## Mostra o IP fixo do Load Balancer
 #    LoadBalancer, o que libera a forwarding rule no GCP.
 # 2. Apaga PVCs que sobraram (StatefulSets não removem os seus), senão os discos ficam cobrando.
 # 3. Destrói platform e infra. O bootstrap fica: guarda o state e a chave do Sealed Secrets.
-down: check-config ## Destrói cluster e rede sem deixar recursos órfãos (o bootstrap fica)
-	kubectl -n argocd delete application root --wait=true --timeout=10m || true
-	kubectl delete pvc --all --all-namespaces --wait=true --timeout=5m || true
+down: check-config creds ## Destrói cluster e rede sem deixar recursos órfãos (o bootstrap fica)
+	# creds antes: os deletes abaixo valem para o contexto ativo, que precisa ser este cluster
+	kubectl -n argocd delete application root --ignore-not-found --wait=true --timeout=10m
+	kubectl delete pvc --all --all-namespaces --wait=true --timeout=5m
 	cd terraform/platform && $(TF_INIT) && terraform destroy
 	cd ../infra && $(TF_INIT) && terraform destroy
 
