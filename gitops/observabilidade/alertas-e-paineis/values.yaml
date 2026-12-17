@@ -7,4 +7,5 @@ alertas:
   erros5xx: 0.05            # fração de respostas 5xx (5%)
   latenciaP95: 2            # segundos
   backupMaxHoras: 26        # backup diário + 2 h de folga
+  bancoDiscoMax: 0.8        # fração do disco do banco ocupada (80%); cheio, o Postgres para de escrever
   certificadoDias: 14       # o cert-manager renova com 30 dias; 14 já indica que a renovação falhou
