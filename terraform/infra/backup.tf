@@ -24,51 +24,66 @@ resource "google_storage_bucket" "backups" {
   }
 }
 
-# O pool "<projeto>.svc.id.goog" só passa a existir quando o cluster é criado com Workload Identity.
-# Por isso o nome do pool vem do próprio cluster (e não de "${var.project_id}.svc.id.goog"): a
-# referência faz o Terraform esperar o cluster antes de criar as permissões. Sem ela, as duas
-# permissões abaixo rodavam em paralelo com o cluster e falhavam com "Identity Pool does not exist".
+# Quem acessa o bucket: a ServiceAccount do Kubernetes (databases/<nome>, que o CNPG cria com o nome do
+# Cluster) e o papel dela nos objetos.
+# - pretix-db: o banco de verdade grava e apaga WAL e backups base
+# - pretix-db-restauracao: o teste de restauração (testes/restauracao/) só lê; um erro no teste não
+#   tem como apagar nem sobrescrever o backup do banco de verdade
 locals {
-  db_principal = join("/", [
-    "principal://iam.googleapis.com/projects/${data.google_project.this.number}",
-    "locations/global/workloadIdentityPools/${google_container_cluster.this.workload_identity_config[0].workload_pool}",
-    "subject/ns/${var.db_namespace}/sa/${var.db_cluster_name}",
-  ])
+  acesso_backup = {
+    (var.db_cluster_name)         = "roles/storage.objectAdmin"
+    (var.db_restore_cluster_name) = "roles/storage.objectViewer"
+  }
+
+  # O pool "<projeto>.svc.id.goog" só passa a existir quando o cluster é criado com Workload Identity.
+  # Por isso o nome do pool vem do próprio cluster (e não de "${var.project_id}.svc.id.goog"): a
+  # referência faz o Terraform esperar o cluster antes de criar as permissões. Sem ela, as permissões
+  # rodavam em paralelo com o cluster e falhavam com "Identity Pool does not exist".
+  backup_principal = {
+    for sa, _ in local.acesso_backup : sa => join("/", [
+      "principal://iam.googleapis.com/projects/${data.google_project.this.number}",
+      "locations/global/workloadIdentityPools/${google_container_cluster.this.workload_identity_config[0].workload_pool}",
+      "subject/ns/${var.db_namespace}/sa/${sa}",
+    ])
+  }
 }
 
-# Ler, gravar e apagar objetos (WAL e base backups)
+# Ler (e, para o banco, gravar e apagar) os objetos: WAL e backups base
 resource "google_storage_bucket_iam_member" "db_objects" {
+  for_each = local.acesso_backup
+
   bucket = google_storage_bucket.backups.name
-  role   = "roles/storage.objectAdmin"
-  member = local.db_principal
+  role   = each.value
+  member = local.backup_principal[each.key]
 }
 
-# O barman-cloud consulta os metadados do bucket antes de gravar
+# O barman-cloud consulta os metadados do bucket antes de ler ou gravar
 resource "google_storage_bucket_iam_member" "db_bucket_read" {
+  for_each = local.acesso_backup
+
   bucket = google_storage_bucket.backups.name
   role   = "roles/storage.legacyBucketReader"
-  member = local.db_principal
+  member = local.backup_principal[each.key]
 }
 
-# Teste de restauração (testes/restauracao/): o Cluster temporário pretix-db-restauracao lê o
-# backup para criar um banco novo. Só leitura: ele não consegue apagar nem sobrescrever o backup
-# do banco de verdade.
-locals {
-  db_restore_principal = join("/", [
-    "principal://iam.googleapis.com/projects/${data.google_project.this.number}",
-    "locations/global/workloadIdentityPools/${google_container_cluster.this.workload_identity_config[0].workload_pool}",
-    "subject/ns/${var.db_namespace}/sa/${var.db_restore_cluster_name}",
-  ])
+# Os mesmos recursos de antes, que eram 4 blocos separados: o Terraform só renomeia no state, sem
+# remover e recriar as permissões.
+moved {
+  from = google_storage_bucket_iam_member.db_objects
+  to   = google_storage_bucket_iam_member.db_objects["pretix-db"]
 }
 
-resource "google_storage_bucket_iam_member" "db_restore_objects" {
-  bucket = google_storage_bucket.backups.name
-  role   = "roles/storage.objectViewer"
-  member = local.db_restore_principal
+moved {
+  from = google_storage_bucket_iam_member.db_bucket_read
+  to   = google_storage_bucket_iam_member.db_bucket_read["pretix-db"]
 }
 
-resource "google_storage_bucket_iam_member" "db_restore_bucket_read" {
-  bucket = google_storage_bucket.backups.name
-  role   = "roles/storage.legacyBucketReader"
-  member = local.db_restore_principal
+moved {
+  from = google_storage_bucket_iam_member.db_restore_objects
+  to   = google_storage_bucket_iam_member.db_objects["pretix-db-restauracao"]
+}
+
+moved {
+  from = google_storage_bucket_iam_member.db_restore_bucket_read
+  to   = google_storage_bucket_iam_member.db_bucket_read["pretix-db-restauracao"]
 }
