@@ -64,7 +64,7 @@ up: state-bucket bootstrap infra creds platform ## Sobe tudo, na ordem
 creds: check-config ## Configura o kubectl pelo endpoint DNS do control plane
 	cd terraform/infra && eval "$$(terraform output -raw get_credentials)"
 
-# Desligamento noturno (terraform/infra/agendamento.tf): o mesmo Workflow do agendamento, na hora que
+# Desligamento noturno (terraform/infra/schedule.tf): o mesmo Workflow do agendamento, na hora que
 # você quiser. Espera terminar: desligar leva uns 2 minutos; ligar, uns 5 até os pods voltarem.
 NOS = gcloud workflows run liga-desliga-nos --project=$(PROJECT_ID) --location=$(REGION) --data='{"acao":"$(1)"}'
 
