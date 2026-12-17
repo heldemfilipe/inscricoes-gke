@@ -1,0 +1,26 @@
+# Plugin de backup do CNPG (Barman Cloud): manda WAL e backups base para o bucket GCS.
+# Precisa estar no mesmo namespace do operador. Onda 1: usa os CRDs do cert-manager para o próprio TLS.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: plugin-barman-cloud
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://cloudnative-pg.github.io/charts
+      chart: plugin-barman-cloud
+      targetRevision: {{ .Values.versoes.barmanCloud }}
+      helm:
+        releaseName: plugin-barman-cloud
+        valueFiles:
+          - $values/gitops/plataforma/plugin-barman-cloud/values.yaml
+    {{- include "apps.valuesSource" . | nindent 4 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: databases
+  {{- include "apps.syncPolicy" . | nindent 2 }}

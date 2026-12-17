@@ -64,7 +64,8 @@ ports:
     http:
       # Cabeçalhos de segurança em todas as respostas HTTPS (middleware definido em extraObjects)
       middlewares:
-        - traefik-cabecalhos-seguranca@kubernetescrd
+        # <namespace>-<nome>@kubernetescrd
+        - services-cabecalhos-seguranca@kubernetescrd
 
 # Dashboard do Traefik não fica exposto
 ingressRoute:
@@ -90,7 +91,7 @@ extraObjects:
     kind: Middleware
     metadata:
       name: cabecalhos-seguranca
-      namespace: traefik
+      namespace: services
     spec:
       headers:
         # HSTS: o navegador passa a usar só HTTPS neste domínio por 1 ano

@@ -1,0 +1,68 @@
+# PostgreSQL gerenciado pelo CloudNativePG, no namespace databases.
+# O nome pretix-db e o namespace não podem mudar sem mudar o Terraform: a ServiceAccount que o CNPG
+# cria (databases/pretix-db) é quem tem acesso ao bucket de backup (terraform/infra/backup.tf).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pretix-db
+  namespace: {{ .Values.namespaces.banco }}
+spec:
+  instances: {{ .Values.banco.instancias }}
+  # Primário e réplica nunca no mesmo nó: se um nó spot for retomado, a réplica vira primário
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+  storage:
+    size: {{ .Values.banco.disco }}
+  resources:
+    {{- toYaml .Values.banco.resources | nindent 4 }}
+  bootstrap:
+    initdb:
+      database: pretix
+      owner: pretix
+      # Usuário e senha vindos do SealedSecret (make seal-db). A mesma senha tem uma cópia em
+      # applications, porque o pod do Pretix só consegue ler Secret do próprio namespace.
+      secret:
+        name: pretix-db-credenciais
+  # Backup contínuo: cada WAL (registro de mudança) vai para o bucket assim que fecha
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pretix-backup
+---
+# Destino do backup: o bucket do Terraform. Sem chave JSON: o pod usa a identidade da própria
+# ServiceAccount no GKE (Workload Identity).
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pretix-backup
+  namespace: {{ .Values.namespaces.banco }}
+spec:
+  retentionPolicy: {{ .Values.banco.retencaoBackup | quote }}
+  configuration:
+    destinationPath: "gs://{{ .Values.backupBucket }}/"
+    googleCredentials:
+      gkeEnvironment: true
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+# Backup base diário. Com os WALs, dá para restaurar qualquer momento dos últimos 14 dias.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pretix-db-diario
+  namespace: {{ .Values.namespaces.banco }}
+spec:
+  # Formato com segundos, em UTC: 06:00 UTC = 03:00 em Brasília
+  schedule: "0 0 6 * * *"
+  # Faz um backup logo ao criar: já prova na subida que o Workload Identity e o bucket funcionam
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: pretix-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

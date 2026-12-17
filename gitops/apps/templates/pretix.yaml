@@ -1,0 +1,26 @@
+# A aplicação: Pretix em applications, com o banco, o backup e o Valkey em databases.
+# Onda 2: precisa dos CRDs do CNPG (onda 0), do plugin de backup e dos emissores (onda 1).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pretix
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: gitops/aplicacao/pretix
+    helm:
+      releaseName: pretix
+      valuesObject:
+        domain: {{ .Values.domain | quote }}
+        backupBucket: {{ .Values.backupBucket | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: applications
+  {{- include "apps.syncPolicy" . | nindent 2 }}

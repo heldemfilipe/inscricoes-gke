@@ -1,0 +1,30 @@
+# Endereço público: https://inscricoes.<domínio>, com certificado do Let's Encrypt.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: pretix
+  namespace: {{ .Values.namespaces.aplicacao }}
+spec:
+  secretName: pretix-tls
+  dnsNames:
+    - "{{ .Values.pretix.host }}.{{ .Values.domain }}"
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: pretix
+  namespace: {{ .Values.namespaces.aplicacao }}
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: "Host(`{{ .Values.pretix.host }}.{{ .Values.domain }}`)"
+      services:
+        - name: pretix
+          port: 80
+  tls:
+    secretName: pretix-tls

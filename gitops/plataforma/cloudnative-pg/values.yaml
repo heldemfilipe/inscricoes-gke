@@ -1,0 +1,11 @@
+# Valores do chart cloudnative-pg (operador).
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 384Mi
+
+# PodMonitor do operador entra na Etapa 4, quando o Prometheus Operator existir
+monitoring:
+  podMonitorEnabled: false

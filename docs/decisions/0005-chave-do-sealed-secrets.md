@@ -9,7 +9,7 @@ Por padrão o controller gera a própria chave na primeira subida. Este laborat�
 ## Decisão
 
 - A camada `bootstrap`, que não é destruída, gera o par de chaves (`tls_private_key` + certificado autoassinado).
-- A camada `platform` cria o Secret `sealed-secrets-bootstrap-key` no `kube-system` com a label `sealedsecrets.bitnami.com/sealed-secrets-key=active` **antes** do controller subir. O controller adota essa chave.
+- A camada `platform` cria o Secret `sealed-secrets-bootstrap-key` no namespace `services` (no `kube-system` até a Etapa 3, veja a [0010](0010-namespaces-por-tipo.md)) com a label `sealedsecrets.bitnami.com/sealed-secrets-key=active` **antes** do controller subir. O controller adota essa chave.
 - O `make seal-cert` exporta o certificado público, e o `kubeseal --cert` cifra **sem acesso ao cluster**.
 
 ## Alternativas

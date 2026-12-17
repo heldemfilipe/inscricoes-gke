@@ -26,5 +26,5 @@ spec:
     {{- include "apps.valuesSource" . | nindent 4 }}
   destination:
     server: https://kubernetes.default.svc
-    namespace: traefik
+    namespace: services
   {{- include "apps.syncPolicy" . | nindent 2 }}

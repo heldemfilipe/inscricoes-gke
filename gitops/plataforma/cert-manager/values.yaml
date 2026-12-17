@@ -9,7 +9,7 @@ crds:
 global:
   # Eleição de líder no próprio namespace, sem precisar de permissão no kube-system
   leaderElection:
-    namespace: cert-manager
+    namespace: services
 
 resources:
   requests:

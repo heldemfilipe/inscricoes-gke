@@ -1,0 +1,116 @@
+# Disco da pasta /data: arquivos enviados, PDFs de ingresso e fatura, e a chave secreta do Django
+# (gerada pelo Pretix no primeiro start e guardada em /data/.secret).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pretix-dados
+  namespace: {{ .Values.namespaces.aplicacao }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.pretix.disco }}
+---
+# Uma réplica em modo "all" (nginx + gunicorn + worker de tarefas num contêiner), com o cron ao lado.
+# Web e worker precisam ver a mesma /data, e um disco comum do GKE só monta em um nó por vez.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pretix
+  namespace: {{ .Values.namespaces.aplicacao }}
+  labels:
+    app.kubernetes.io/name: pretix
+spec:
+  replicas: 1
+  # Recreate: o pod novo só sobe depois que o antigo soltou o disco
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pretix
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pretix
+    spec:
+      # O disco novo vem com dono root; fsGroup deixa o usuário do Pretix (15371) gravar nele
+      securityContext:
+        fsGroup: 15371
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pretix
+          image: {{ .Values.pretix.image }}
+          # O próprio contêiner roda "migrate" ao iniciar (AUTOMIGRATE padrão). Com uma réplica só, não
+          # há duas migrações ao mesmo tempo.
+          args: [all]
+          env:
+            {{- include "pretix.env" . | nindent 12 }}
+            - name: NUM_WORKERS
+              value: {{ .Values.pretix.workers | quote }}
+          ports:
+            - name: http
+              containerPort: 80
+          # A primeira subida cria todas as tabelas: pode levar alguns minutos
+          startupProbe:
+            httpGet:
+              path: /healthcheck/
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          # /healthcheck/ consulta o banco e o cache
+          readinessProbe:
+            httpGet:
+              path: /healthcheck/
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.pretix.resources | nindent 12 }}
+          volumeMounts:
+            - name: dados
+              mountPath: /data
+        # Tarefas periódicas do Pretix (expirar pedidos não pagos, liberar vaga, fila de espera).
+        # O Pretix pede que rodem a cada poucos minutos.
+        - name: cron
+          image: {{ .Values.pretix.image }}
+          command: [bash, -c, "while true; do pretix cron; sleep 300; done"]
+          # Diferente do contêiner web, o cron não usa sudo: dá para fechar a escalada de privilégio
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 15371
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            {{- include "pretix.env" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 25m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: dados
+              mountPath: /data
+      volumes:
+        - name: dados
+          persistentVolumeClaim:
+            claimName: pretix-dados
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pretix
+  namespace: {{ .Values.namespaces.aplicacao }}
+spec:
+  selector:
+    app.kubernetes.io/name: pretix
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

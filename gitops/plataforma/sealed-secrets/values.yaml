@@ -1,6 +1,6 @@
 # Valores do chart sealed-secrets.
 
-# Nome que o kubeseal procura por padrão (kube-system/sealed-secrets-controller)
+# Nome padrão do controller, o mesmo que o kubeseal usaria se falasse direto com o cluster
 fullnameOverride: sealed-secrets-controller
 
 # Sem rotação automática da chave. Por padrão o controller cria uma chave nova a cada 30 dias; os

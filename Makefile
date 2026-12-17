@@ -19,7 +19,7 @@ export TF_VAR_domain             = $(DOMAIN)
 export TF_VAR_repo_url           = $(REPO_URL)
 
 .PHONY: help check-config gcp-login state-bucket bootstrap infra platform up creds down \
-        validate lint scan seal-cert ip
+        validate lint scan seal-cert seal-db ip
 
 help: ## Lista os alvos
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -101,3 +101,19 @@ scan: ## Trivy no código próprio (Terraform e manifests)
 seal-cert: ## Exporta o certificado público do Sealed Secrets para o kubeseal (fora do Git)
 	cd terraform/bootstrap && $(TF_INIT) >/dev/null && terraform output -raw sealed_secrets_cert_pem > ../../sealed-secrets.pem
 	@echo "Use: kubeseal --cert sealed-secrets.pem --format yaml < segredo.yaml > sealed.yaml"
+
+# Senha do banco do Pretix: gerada aqui, cifrada e descartada. Ela não é impressa nem gravada em
+# disco. Sai em duas cópias seladas: databases (o CNPG cria o usuário com ela) e applications (o
+# Pretix lê). Não sobrescreve: trocar a senha de um banco já criado é outro procedimento.
+SENHA_DB_DIR := gitops/aplicacao/pretix/templates
+seal-db: seal-cert ## Gera a senha do banco do Pretix e cria os 2 SealedSecrets
+	for ns in databases applications; do
+	  test ! -e $(SENHA_DB_DIR)/senha-db-$$ns.yaml || { echo "$(SENHA_DB_DIR)/senha-db-$$ns.yaml já existe"; exit 1; }
+	done
+	senha="$$(openssl rand -hex 24)"
+	for ns in databases applications; do
+	  kubectl create secret generic pretix-db-credenciais -n $$ns --type kubernetes.io/basic-auth \
+	    --from-literal=username=pretix --from-literal=password="$$senha" --dry-run=client -o yaml \
+	  | kubeseal --cert sealed-secrets.pem --format yaml > $(SENHA_DB_DIR)/senha-db-$$ns.yaml
+	done
+	echo "Criados: $(SENHA_DB_DIR)/senha-db-databases.yaml e senha-db-applications.yaml (pode commitar)"
