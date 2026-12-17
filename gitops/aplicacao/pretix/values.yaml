@@ -15,8 +15,10 @@ pretix:
   workers: 3
   resources:
     requests:
-      # Medido na carga de 100 usuários (Etapa 6): ~1 CPU
-      cpu: "1"
+      # No pico da carga de 100 usuários usou ~1 CPU (Etapa 6). A reserva fica na metade: com 1 CPU o
+      # Pretix não cabia em nenhum dos 3 nós e o autoscaler mantinha um 4º ligado. Sem limite de CPU,
+      # no pico ele usa a CPU livre do nó mesmo assim.
+      cpu: 500m
       memory: 1Gi
     # 3 processos web (gunicorn, ~330 MiB cada) e 2 de tarefas (Celery, ~265 MiB cada): com 1,5 GiB
     # chegou a 1,4 GiB e foi morto uma vez por falta de memória (OOMKilled), visto no painel Recursos
