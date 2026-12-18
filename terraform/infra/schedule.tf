@@ -75,6 +75,9 @@ resource "google_workflows_workflow" "liga_desliga" {
   labels          = local.labels
   call_log_level  = "LOG_ERRORS_ONLY"
 
+  # O provider protege o Workflow por padrão, e o make down parava aqui. Segue a mesma variável do cluster.
+  deletion_protection = var.deletion_protection
+
   source_contents = <<-YAML
     main:
       params: [args]
