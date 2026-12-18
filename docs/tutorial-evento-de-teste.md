@@ -15,7 +15,7 @@ inscrição → pedido pendente → PIX → confirmação → vaga ocupada
 
 ## 0. Antes de começar
 
-- Entre em `https://inscricoes.meu-retiro.duckdns.org/control/` com `admin@localhost`.
+- Entre em `https://inscricoes.<seu-domínio>/control/` com `admin@localhost`.
 - Se a senha ainda for `admin`, troque agora: menu do usuário (canto superior direito) → **Definições da conta** (*Account settings*).
 - Ligue o **Modo de administrador** (*Admin mode*) na barra do topo. Sem ele, não aparece a opção de criar organizador.
 
@@ -99,7 +99,7 @@ Com o prazo de 3 dias, um pedido não pago **expira sozinho** (é o contêiner `
 
 ## 6. Inscrever-se como participante
 
-1. Numa janela anônima, abra `https://inscricoes.meu-retiro.duckdns.org/igreja-teste/retiro-2027/`.
+1. Numa janela anônima, abra `https://inscricoes.<seu-domínio>/igreja-teste/retiro-2027/`.
 2. Escolha 1 Jovem, preencha nome, e-mail (pode ser fictício) e as perguntas, e escolha **Transferência bancária**.
 3. A página do pedido mostra o código (por exemplo `ABC12`), o status **pendente** e o texto do PIX.
 

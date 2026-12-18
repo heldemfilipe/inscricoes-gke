@@ -34,7 +34,7 @@ flowchart LR
 | Métricas | Quanto? Está piorando?      | Prometheus (7 dias, disco de 10 Gi)                  |
 | Logs     | O que aconteceu?            | Alloy coleta, Loki guarda (7 dias, disco de 10 Gi)   |
 | Alertas  | Preciso agir agora?         | Regras no Prometheus → Alertmanager → Telegram       |
-| Telas    | Como está tudo, de uma vez? | Grafana, em `https://grafana.meu-retiro.duckdns.org` |
+| Telas    | Como está tudo, de uma vez? | Grafana, em `https://grafana.<seu-domínio>` |
 
 ## O que é monitorado
 
@@ -232,7 +232,7 @@ kubectl -n observability get certificate grafana     # READY True
 kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
 ```
 
-6. **Grafana:** abra `https://grafana.meu-retiro.duckdns.org`, entre com `admin` e a senha do passo 5, e abra **Dashboards → Inscrições**.
+6. **Grafana:** abra `https://grafana.<seu-domínio>`, entre com `admin` e a senha do passo 5, e abra **Dashboards → Inscrições**.
 7. **Teste o caminho até o Telegram** com um alerta de mentira, enviado direto ao Alertmanager:
 
 ```bash

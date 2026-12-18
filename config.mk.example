@@ -12,7 +12,7 @@ REGION          := us-central1
 ZONE            := us-central1-a
 
 # Subdomínio do DuckDNS, sem "https://": as apps ficam em inscricoes.<DOMAIN>, grafana.<DOMAIN> etc.
-DOMAIN          := meu-retiro.duckdns.org
+DOMAIN          := seu-subdominio.duckdns.org
 
-# Repositório público que o Argo CD acompanha
-REPO_URL        := https://github.com/heldemfilipe/inscricoes-gke.git
+# O seu fork (público), que o Argo CD acompanha
+REPO_URL        := https://github.com/seu-usuario/inscricoes-gke.git
