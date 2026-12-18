@@ -116,6 +116,7 @@ Ninguém roda `kubectl apply` à mão no caminho normal.
 | Nós desligados das 22h00 às 06h30 (Scheduler + Workflow)                                                            | Cerca de 35% a menos no custo dos nós, sem destruir o cluster ([0014](docs/decisions/0014-desligamento-noturno.md))                                      |
 | Pod Security `restricted` (Pretix em `baseline`), entrada negada por padrão, saída do Pretix fechada, CI só leitura | Pod invadido não alcança o resto; nada quebrado chega à `main` ([0015](docs/decisions/0015-pod-security-networkpolicy-ci.md))                            |
 | Carga, falhas e restauração medidas no cluster de verdade, com o site sob carga                                     | Limite conhecido (~10 req/s), queda medida de cada falha, alertas corrigidos pelo que aconteceu ([0016](docs/decisions/0016-testes-de-carga-e-falha.md)) |
+| **Em produção** (proposta): desenho por porte, banco no Cloud SQL, painéis atrás de IAP                             | O que este laboratório cortou por custo, o risco de cada corte e quando rever ([0017](docs/decisions/0017-arquitetura-para-producao.md))                 |
 
 ## Versões
 
