@@ -56,7 +56,9 @@ spec:
     - name: inscricoes.banco
       rules:
         - alert: BancoForaDoAr
-          expr: max(cnpg_collector_up{namespace="databases", cluster="pretix-db"}) < 1 or absent(cnpg_collector_up{namespace="databases", cluster="pretix-db"})
+          # "max by" com os mesmos labels que o absent() gera: os dois lados viram um alerta só. Com
+          # "max" puro, saíam 2 mensagens, uma delas sem namespace (o local aparecia como "cluster").
+          expr: max by (namespace, cluster) (cnpg_collector_up{namespace="databases", cluster="pretix-db"}) < 1 or absent(cnpg_collector_up{namespace="databases", cluster="pretix-db"})
           for: 2m
           labels:
             severity: critical
