@@ -1,6 +1,6 @@
 # 03 - Etapa 3: a aplicação, arquivo por arquivo
 
-Esta etapa põe o **Pretix** no ar em `https://inscricoes.meu-retiro.duckdns.org`, com:
+Esta etapa põe o **Pretix** no ar em `https://inscricoes.<seu-domínio>`, com:
 - o banco PostgreSQL gerenciado pelo **CloudNativePG**, em primário e réplica;
 - **backup contínuo** no bucket GCS da Etapa 1;
 - o **Valkey** como cache e fila de tarefas.
@@ -149,7 +149,7 @@ Os dois arquivos só abrem dentro do cluster e podem ir para o Git. O alvo se re
 kubectl -n argocd get applications -w
 kubectl -n databases get cluster,backup        # pretix-db "Cluster in healthy state"; backup "completed"
 kubectl -n applications get pods,certificate   # pretix 2/2 Running; certificate READY True
-gcloud storage ls gs://inscricoes-gke-517919-pg-backups/pretix-db/   # base/ e wals/
+gcloud storage ls gs://SEU_PROJETO-pg-backups/pretix-db/   # base/ e wals/
 ```
 
 6. **Se o certificado falhar com `Timeout during connect`:** é a mesma corrida da Etapa 2. O Load Balancer recriado ainda não aceitava conexões quando o Let's Encrypt testou. Rode:
@@ -158,7 +158,7 @@ gcloud storage ls gs://inscricoes-gke-517919-pg-backups/pretix-db/   # base/ e w
 kubectl -n applications delete certificate pretix   # o Argo CD recria na hora
 ```
 
-7. **Troque a senha do admin agora.** Em `https://inscricoes.meu-retiro.duckdns.org/control/`:
+7. **Troque a senha do admin agora.** Em `https://inscricoes.<seu-domínio>/control/`:
    - entre com `admin@localhost` e a senha `admin`, que o Pretix cria na primeira subida;
    - troque e-mail e senha em *Configurações da conta*;
    - ative a autenticação em dois fatores.

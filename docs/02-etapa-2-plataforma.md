@@ -95,7 +95,7 @@ Dois `ClusterIssuer`, que podem emitir certificados para qualquer namespace:
 3. O Let's Encrypt acessa esse endereço e confirma que o domínio aponta para nós.
 4. O certificado é emitido, e o Ingress temporário some.
 
-**Por isso o DuckDNS precisa apontar para o IP `35.232.211.2` antes da emissão.**
+**Por isso o DuckDNS precisa apontar para o IP `<IP do Load Balancer>` antes da emissão.**
 
 ### `gitops/plataforma/sealed-secrets/values.yaml`
 
@@ -104,7 +104,7 @@ Dois `ClusterIssuer`, que podem emitir certificados para qualquer namespace:
 
 ### `gitops/apps/templates/argocd-rota.yaml`
 
-- **`Certificate argocd`:** pede ao `letsencrypt-prod` um certificado para `argocd.meu-retiro.duckdns.org` e o guarda no Secret `argocd-tls`.
+- **`Certificate argocd`:** pede ao `letsencrypt-prod` um certificado para `argocd.<seu-domínio>` e o guarda no Secret `argocd-tls`.
 - **`IngressRoute argocd`:** o Traefik passa a atender esse endereço em HTTPS e entrega para o `argocd-server` na porta 80. O Argo CD fala HTTP internamente, e o TLS termina no Traefik.
 - **`SkipDryRunOnMissingResource`:** na primeira subida, os CRDs `Certificate` e `IngressRoute` ainda não existem quando o Argo CD faz a checagem prévia. Essa opção pula a checagem só para esses recursos.
 
@@ -127,17 +127,17 @@ Dois `ClusterIssuer`, que podem emitir certificados para qualquer namespace:
 
 ## Como aplicar
 
-1. **DuckDNS apontando para `35.232.211.2`**. Teste com `nslookup argocd.meu-retiro.duckdns.org`.
+1. **DuckDNS apontando para `<IP do Load Balancer>`**. Teste com `nslookup argocd.<seu-domínio>`.
 2. **Merge do PR na `main`.** A `root` lê a `main`, e em até 60 s o Argo CD encontra o `gitops/apps` e começa as ondas.
 3. **`make platform`** para aplicar o `retry` na `root`. O plano mostra `1 to change` (`helm_release.root`).
 4. **Acompanhe** com `kubectl -n argocd get applications -w` ou no k9s (`:applications`). Deve levar de 3 a 6 minutos até tudo ficar `Synced` e `Healthy`.
 5. **Confira:**
 
 ```bash
-kubectl -n services get svc traefik          # EXTERNAL-IP = 35.232.211.2
+kubectl -n services get svc traefik          # EXTERNAL-IP = <IP do Load Balancer>
 kubectl get clusterissuer                   # letsencrypt-staging e letsencrypt-prod com READY True
 kubectl -n argocd get certificate argocd    # READY True (pode levar 1 a 2 minutos)
-curl -I http://argocd.meu-retiro.duckdns.org   # 308 para https
+curl -I http://argocd.SEU_DOMINIO   # 308 para https
 ```
 
-Depois, abra **https://argocd.meu-retiro.duckdns.org**: cadeado válido, e sem login você vê as Applications em modo somente leitura.
+Depois, abra `https://argocd.<seu-domínio>`: cadeado válido, e sem login você vê as Applications em modo somente leitura.

@@ -2,7 +2,7 @@
 
 Inscrições de retiros e congressos de igreja com [Pretix](https://pretix.eu) (open source) num cluster GKE criado em camadas com Terraform, entregue por GitOps (Argo CD) e observado com uma stack 100% open source: Prometheus, Grafana e Loki, com alertas no Telegram.
 
-> **Status:** as 6 etapas **aplicadas no GCP**: cluster GKE 1.36.6 com 3 nós spot (desligados das 22h00 às 06h30), Argo CD v3.6.6, plataforma com HTTPS válido, o Pretix em `https://inscricoes.meu-retiro.duckdns.org`, com banco replicado e backup no GCS, observabilidade com alertas no Telegram, Pod Security e NetworkPolicy em todos os namespaces, CI de validação em cada PR, e teste de carga, falhas e restauração medidos ([docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md)). O que não foi executado fica marcado como tal.
+> **Status:** projeto completo, aplicado e testado no GCP em dezembro de 2026, com carga, falhas e restauração medidas ([docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md)). Não há ambiente público no ar: para ter o seu, siga [Como criar o seu](#como-criar-o-seu).
 
 ## Problema
 
@@ -141,32 +141,97 @@ Ninguém roda `kubectl apply` à mão no caminho normal.
 
 ## Etapas
 
-- [x] Etapa 1: Terraform em camadas (bootstrap, infra, platform), aplicado no GCP (guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md))
-- [x] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets), aplicada; Argo CD em `https://argocd.meu-retiro.duckdns.org` (guia em [docs/02-etapa-2-plataforma.md](docs/02-etapa-2-plataforma.md))
-- [x] Etapa 3: Pretix (PIX pelo meio de pagamento "Transferência bancária"), CloudNativePG com backup no GCS e Valkey, em namespaces por tipo, aplicada (guia em [docs/03-etapa-3-aplicacao.md](docs/03-etapa-3-aplicacao.md))
-- [x] Etapa 4: observabilidade (métricas, logs e alertas no Telegram, com `Watchdog` para um dead man's switch externo), aplicada; Grafana em `https://grafana.meu-retiro.duckdns.org` (guia em [docs/04-etapa-4-observabilidade.md](docs/04-etapa-4-observabilidade.md))
-- [x] Etapa 5: segurança (Pod Security Admission e NetworkPolicy) e CI de validação, aplicada e testada (guia em [docs/05-etapa-5-seguranca.md](docs/05-etapa-5-seguranca.md))
+- [x] Etapa 1: Terraform em camadas (`bootstrap`, `infra`, `platform`), com guia arquivo por arquivo em [docs/01-etapa-1-terraform.md](docs/01-etapa-1-terraform.md)
+- [x] Etapa 2: plataforma no GitOps (Traefik com o IP fixo, cert-manager, Sealed Secrets); Argo CD em `https://argocd.<seu-domínio>` (guia em [docs/02-etapa-2-plataforma.md](docs/02-etapa-2-plataforma.md))
+- [x] Etapa 3: Pretix (PIX pelo meio de pagamento "Transferência bancária"), CloudNativePG com backup no GCS e Valkey, em namespaces por tipo; site em `https://inscricoes.<seu-domínio>` (guia em [docs/03-etapa-3-aplicacao.md](docs/03-etapa-3-aplicacao.md))
+- [x] Etapa 4: observabilidade (métricas, logs e alertas no Telegram, com `Watchdog` para um dead man's switch externo); Grafana em `https://grafana.<seu-domínio>` (guia em [docs/04-etapa-4-observabilidade.md](docs/04-etapa-4-observabilidade.md))
+- [x] Etapa 5: segurança (Pod Security Admission e NetworkPolicy) e CI de validação (guia em [docs/05-etapa-5-seguranca.md](docs/05-etapa-5-seguranca.md))
 - [x] Etapa 6: teste de carga (k6), experimentos de falha e restauração do backup, rodados no cluster; alertas e reservas de CPU corrigidos pelo resultado (guia em [docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md))
 
-## Como rodar
+## Como criar o seu
 
-Requisitos: `gcloud`, `terraform` 1.17+, `kubectl`, `kubeseal`, `helm`, `python` e `make`. Para o teste de carga, o `k6`.
+**Ferramentas:** `gcloud`, `terraform` 1.17+, `kubectl`, `kubeseal`, `helm`, `python`, `openssl` e `make`, num shell `bash` (no Windows, o Git Bash). Para o teste de carga, o `k6`.
+
+**Contas:**
+- um projeto no GCP com faturamento ativo ([console.cloud.google.com](https://console.cloud.google.com));
+- um subdomínio no [DuckDNS](https://www.duckdns.org), ou um domínio seu;
+- um bot do Telegram, criado no [@BotFather](https://t.me/BotFather), e um canal para os alertas, com o bot como administrador;
+- um check no [healthchecks.io](https://healthchecks.io), que avisa se o monitoramento parar.
+
+> **Isto gera custo** enquanto estiver ligado. Veja [Custo](#custo) e use o `make down` quando terminar.
+
+### 1. Faça um fork e configure
+
+O Argo CD aplica o que está no Git, e os seus segredos vão para lá selados. Por isso, use um fork, que precisa ser público: o projeto não configura credencial para repositório privado.
 
 ```bash
-cp config.mk.example config.mk   # projeto, conta de faturamento, domínio, repositório
+git clone https://github.com/SEU_USUARIO/inscricoes-gke.git
+cd inscricoes-gke
+cp config.mk.example config.mk   # preencha projeto, faturamento, domínio e a URL do seu fork
 make gcp-login                   # gcloud + Application Default Credentials
-make up                          # state-bucket -> bootstrap -> infra -> creds -> platform
-make ip                          # IP fixo do Load Balancer: aponte o DuckDNS para ele
-make down                        # destrói cluster e rede sem deixar recursos órfãos (o bootstrap fica)
 ```
 
-Os segredos ficam selados no Git e abrem com a chave que o bootstrap guarda. Num projeto novo, com outra chave, gere-os de novo e faça commit:
+### 2. Gere os seus segredos
+
+Os SealedSecrets deste repositório só abrem com a chave do ambiente original. Crie a sua chave, apague os arquivos antigos e sele os seus:
 
 ```bash
-make seal-db        # senha do banco do Pretix (2 SealedSecrets)
-make seal-grafana   # senha do admin do Grafana
-make seal-alertas   # token e chat do Telegram e a URL do healthchecks.io
+make state-bucket bootstrap      # bucket do state, APIs, orçamento e a chave do Sealed Secrets
+
+git rm gitops/aplicacao/pretix/templates/senha-db-*.yaml
+git rm gitops/observabilidade/alertas-e-paineis/templates/senha-grafana.yaml
+git rm gitops/observabilidade/alertas-e-paineis/templates/segredos-alertmanager.yaml
+
+make seal-db                     # senha do banco do Pretix (2 SealedSecrets)
+make seal-grafana                # senha do admin do Grafana
+make seal-alertas                # pede o token e o chat do Telegram e a URL do healthchecks.io
+
+git add gitops
+git commit -m "chore(segredos): segredos do meu ambiente"
+git push
 ```
+
+O push precisa chegar à `main` do fork, que é a branch que o Argo CD acompanha.
+
+### 3. Suba tudo
+
+```bash
+make up                          # state-bucket -> bootstrap -> infra -> creds -> platform
+make ip                          # IP fixo do Load Balancer
+```
+
+Aponte o DuckDNS para esse IP. Os certificados HTTPS só são emitidos depois disso. Suba durante o dia: os nós desligam às 22h00 e religam às 06h30, horário de Brasília ([0014](docs/decisions/0014-desligamento-noturno.md)). Acompanhe com:
+
+```bash
+kubectl -n argocd get applications   # todas devem chegar a Synced e Healthy
+```
+
+### 4. Acesse
+
+| O quê                 | Endereço                                     | Login                                                 |
+|-----------------------|----------------------------------------------|-------------------------------------------------------|
+| Site de inscrições    | `https://inscricoes.<seu-domínio>`           | Aberto ao público                                     |
+| Painel do Pretix      | `https://inscricoes.<seu-domínio>/control/`  | `admin@localhost`, senha `admin`                      |
+| Grafana               | `https://grafana.<seu-domínio>`              | `admin`, com a senha gerada no passo 2                |
+| Argo CD               | `https://argocd.<seu-domínio>`               | Leitura sem login                                     |
+
+> **Troque a senha do admin do Pretix assim que ele subir.** Ela é a padrão da imagem, e o painel fica na internet.
+
+Para ler a senha do Grafana:
+
+```bash
+kubectl -n observability get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+Grafana e Argo CD ficam públicos por ser um laboratório. Para uso real, leia antes a decisão [0017](docs/decisions/0017-arquitetura-para-producao.md).
+
+### 5. Destrua quando terminar
+
+```bash
+make down                        # destrói cluster, rede e backups (o bootstrap fica)
+```
+
+### Testes e operação
 
 Testes da Etapa 6 ([docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md)):
 
@@ -196,19 +261,6 @@ make scan       # Trivy no código próprio; exceções justificadas em .trivyig
 make render     # o que o Argo CD aplicaria, em .render/ (precisa só do helm)
 ```
 
-## Status do que foi feito
-
-| Peça                  | Status                                                                                                         |
-|-----------------------|----------------------------------------------------------------------------------------------------------------|
-| `terraform/bootstrap` | aplicado: bucket do state, APIs, orçamento e chave do Sealed Secrets                                           |
-| `terraform/infra`     | aplicado: VPC, NAT, IP `35.232.211.2`, cluster `igreja` (1.36.6), 3 nós spot e bucket de backup                |
-| `terraform/platform`  | aplicado: Argo CD v3.6.6 e Application `root`                                                                  |
-| `gitops/` (Etapa 2)   | aplicado: Traefik, cert-manager, Sealed Secrets; HTTPS válido no Argo CD                                       |
-| `gitops/` (Etapa 3)   | aplicado: Pretix com banco em 2 instâncias, primeiro backup no GCS concluído                                   |
-| `gitops/` (Etapa 4)   | aplicado: Prometheus, Alertmanager (Telegram e Watchdog), Grafana, Loki, Alloy, Mailpit e desligamento noturno |
-| Etapa 5               | aplicado: Pod Security e 25 NetworkPolicies; isolamento testado no cluster; CI verde no PR e na `main`         |
-| Etapa 6               | executado: carga de 100 usuários, 3 experimentos de falha e restauração do backup (114 s, dados iguais)        |
-
 ## Experimentos
 
 Rodados na Etapa 6, em 17/12/2026, com o site sob carga ([docs/06-etapa-6-testes.md](docs/06-etapa-6-testes.md)).
@@ -221,11 +273,12 @@ Rodados na Etapa 6, em 17/12/2026, com o site sob carga ([docs/06-etapa-6-testes
 | Perder o nó do Pretix                                        | **253 s fora**; `PretixForaDoAr` avisou no Telegram em 3 min 25 s                                    |
 | Restauração do banco a partir do backup no GCS               | Banco novo em 114 s, com os mesmos dados do original, até o que veio só dos WALs                     |
 | Drift e self-heal do Argo CD                                 | não executado                                                                                        |
-| `make down` seguido de `make up` com os mesmos SealedSecrets | não executado                                                                                        |
+| `make down`                                                  | Executado em 18/12/2026: parou no Workflow protegido, corrigido depois; a correção não foi testada   |
+| `make up` de novo, com os mesmos SealedSecrets               | não executado                                                                                        |
 
 ## Custo
 
-Estimativa, **nada foi cobrado ainda**: cerca de US$ 60 a 70 por mês com 3 nós `e2-standard-2` spot, discos, Load Balancer e Cloud NAT. A taxa do cluster zonal é coberta pelo free tier do GKE. Nos dias de teste o gasto fica em poucos dólares, coberto pelo crédito do trial. O alerta de orçamento (`terraform/bootstrap/budget.tf`) avisa por e-mail em 25%, 50% e 90% do gasto e em 100% do gasto previsto.
+Estimativa: cerca de US$ 60 a 70 por mês com 3 nós `e2-standard-2` spot, discos, Load Balancer e Cloud NAT. A taxa do cluster zonal é coberta pelo free tier do GKE. Confira os preços atuais da sua região antes de subir. O alerta de orçamento (`terraform/bootstrap/budget.tf`) avisa por e-mail em 25%, 50% e 90% do gasto e em 100% do gasto previsto.
 
 ## Licença
 
