@@ -1,10 +1,18 @@
 # Desligamento noturno dos nós: das 22h00 às 06h30 (horário de Brasília) o pool fica com 0 nós.
 #
 # O pool tem autoscaling com mínimo de 3, então só mudar o tamanho para 0 não basta: o autoscaler
-# religaria. O Workflow faz as duas operações em ordem, esperando cada uma terminar (o GKE só aceita
+# religaria. O Workflow faz as operações em ordem, esperando cada uma terminar (o GKE só aceita
 # uma operação por vez no cluster):
-#   22h00  desliga o autoscaling → tamanho 0
+#   22h00  desliga o autoscaling → espera 2 min → tamanho 0 → confere se o grupo chegou a 0
 #   06h30  tamanho 3 → religa o autoscaling (3 a 4), igual ao declarado em gke.tf
+#
+# Por que esperar e conferir (17/12/2026): o GKE responde que desligou o autoscaling, mas o
+# cluster-autoscaler ainda fica ativo por alguns segundos. Os pods dos nós drenados ficaram sem lugar,
+# e ele criou 2 nós novos; o Workflow terminou SUCCEEDED com o pool em 2. Agora, se sobrar nó, ele
+# zera de novo (até 3 vezes) e, no fim, falha em vez de dizer que deu certo.
+#
+# O último nó pode levar até 1 hora para sair: a réplica do Traefik que sobra não tem para onde ir
+# (o PDB exige 1 disponível), e o GKE respeita o PDB por até 1 hora antes de remover o nó.
 #
 # Durante a noite ficam fora: Pretix, Argo CD, Grafana e os alertas. Continuam cobrando: Load
 # Balancer, IP fixo, discos e a taxa do cluster (coberta pelo free tier zonal). Economia: cerca de 35%
@@ -33,11 +41,13 @@ resource "google_service_account" "agendador" {
 resource "google_project_iam_custom_role" "agendador" {
   role_id     = "agendadorNos"
   title       = "Agendador dos nos"
-  description = "Redimensiona o node pool e liga ou desliga o autoscaling"
+  description = "Redimensiona o node pool, liga ou desliga o autoscaling e confere o numero de nos"
   permissions = [
     "container.clusters.get",
     "container.clusters.update",
     "container.operations.get",
+    # Conferir se o grupo de instâncias do pool chegou mesmo a 0 nós
+    "compute.instanceGroupManagers.get",
   ]
 }
 
@@ -84,13 +94,54 @@ resource "google_workflows_workflow" "liga_desliga" {
               body:
                 autoscaling:
                   enabled: false
-        - desligar_nos:
+        # O autoscaler leva alguns segundos para parar de fato, mesmo com a operação concluída
+        - esperar_autoscaler:
+            call: sys.sleep
+            args:
+              seconds: 120
+        - preparar:
+            assign:
+              - tentativa: 0
+        - zerar_pool:
             call: googleapis.container.v1.projects.locations.clusters.nodePools.setSize
             args:
               name: ${local.pool_id}
               body:
                 nodeCount: 0
-            next: end
+              # Até 1 hora de PDB no último nó, mais folga (o padrão do conector é 30 min)
+              connector_params:
+                timeout: 4500
+        - ler_pool:
+            call: googleapis.container.v1.projects.locations.clusters.nodePools.get
+            args:
+              name: ${local.pool_id}
+            result: pool
+        - achar_grupo_de_instancias:
+            assign:
+              - tentativa: $${tentativa + 1}
+              - partes: $${text.split(pool.instanceGroupUrls[0], "/")}
+              - nome_do_grupo: $${partes[len(partes) - 1]}
+        - contar_nos:
+            call: googleapis.compute.v1.instanceGroupManagers.get
+            args:
+              project: ${var.project_id}
+              zone: ${var.zone}
+              instanceGroupManager: $${nome_do_grupo}
+            result: grupo
+        - conferir:
+            switch:
+              - condition: $${grupo.targetSize == 0}
+                next: end
+              - condition: $${tentativa < 3}
+                next: esperar_nova_tentativa
+            next: sobrou_no
+        - esperar_nova_tentativa:
+            call: sys.sleep
+            args:
+              seconds: 60
+            next: zerar_pool
+        - sobrou_no:
+            raise: $${"o pool ainda tem " + string(grupo.targetSize) + " nos depois de " + string(tentativa) + " tentativas"}
 
         - ligar_nos:
             call: googleapis.container.v1.projects.locations.clusters.nodePools.setSize
